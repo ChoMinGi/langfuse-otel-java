@@ -2,12 +2,18 @@ package io.github.chomingi.langfuse.otel.spring;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
+import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.DefaultToolCallingManager;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor;
+import org.springframework.ai.tool.metadata.ToolMetadata;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
 
 import java.util.List;
@@ -19,15 +25,16 @@ import java.util.regex.Pattern;
  * ObservationRegistry for both the workflow and tool manager. No spans are created here.
  */
 public final class SpringAiToolObservability {
-    private static final ThreadLocal<Correlation> CURRENT = new ThreadLocal<>();
+    private static final Object PROVIDER_TOOL_ID = new Object();
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9_.:-]{1,128}");
 
     private SpringAiToolObservability() {}
 
     /**
      * Executes the original native tool manager unchanged, attaching correlation only to its
-     * observed callback on this thread when the native manager's selected generation contains
-     * exactly one provider call. A batch is executed unchanged, without guessing IDs for its spans.
+     * directly configured callback when the native manager's selected generation contains exactly
+     * one unambiguous provider call. Resolver-only calls and batches execute unchanged, with no
+     * guessed IDs.
      * For parallel branches call this method on each worker with the response containing the single
      * provider call assigned to that worker, and propagate the workflow Observation explicitly.
      *
@@ -39,36 +46,45 @@ public final class SpringAiToolObservability {
      */
     public static ToolExecutionResult executeToolCalls(ObservationRegistry registry, ToolCallingManager manager,
                                                         Prompt prompt, ChatResponse response) {
-        Correlation previous = CURRENT.get();
-        Correlation current = null;
+        Prompt executionPrompt = prompt;
         try {
             Observation parent = registry.getCurrentObservation();
-            if (manager instanceof DefaultToolCallingManager && parent != null && !registry.isNoop()) {
-                // The native manager selects the first tool-bearing choice; custom managers need not.
-                var calls = response.getResults().stream().map(generation -> generation.getOutput())
-                        .filter(assistant -> assistant.hasToolCalls()).findFirst()
-                        .map(assistant -> assistant.getToolCalls()).orElseGet(List::of);
-                if (calls.size() == 1 && isIdentifier(calls.get(0).id())) {
-                    current = new Correlation(parent, calls.get(0).id());
-                }
+            if (manager instanceof DefaultToolCallingManager && !registry.isNoop() && parent != null) {
+                executionPrompt = bindExplicitCallbacks(registry, parent, prompt, response);
             }
         } catch (RuntimeException ignored) {
             // Enrichment is optional and cannot change tool execution.
         }
-        try {
-            if (current == null) {
-                CURRENT.remove();
-            } else {
-                CURRENT.set(current);
-            }
-            return manager.executeToolCalls(prompt, response);
-        } finally {
-            if (previous == null) {
-                CURRENT.remove();
-            } else {
-                CURRENT.set(previous);
-            }
+        return manager.executeToolCalls(executionPrompt, response);
+    }
+
+    private static Prompt bindExplicitCallbacks(ObservationRegistry registry, Observation parent,
+                                                Prompt prompt, ChatResponse response) {
+        if (!(prompt.getOptions() instanceof ToolCallingChatOptions options) || options.getToolCallbacks().isEmpty()) {
+            return prompt;
         }
+        var generations = response.getResults();
+        // Both supported Spring AI versions execute the first tool-bearing choice.
+        var calls = generations.stream().map(generation -> generation.getOutput())
+                .filter(assistant -> assistant.hasToolCalls()).findFirst()
+                .map(assistant -> assistant.getToolCalls()).orElseGet(List::of);
+        if (calls.size() != 1) {
+            return prompt;
+        }
+        ToolCall call = calls.get(0);
+        if (!isIdentifier(call.id()) || generations.stream().flatMap(g -> g.getOutput().getToolCalls().stream())
+                .filter(candidate -> call.id().equals(candidate.id())).count() != 1) {
+            return prompt;
+        }
+        if (!(options.copy() instanceof ToolCallingChatOptions copy) || copy == options) {
+            return prompt;
+        }
+        // Only these per-execution callbacks can tag the active native observation, and only
+        // when actually invoked. The resolver cannot consume or inherit a pending ID.
+        copy.setToolCallbacks(options.getToolCallbacks().stream()
+                .<ToolCallback>map(callback -> new BoundCallback(callback, registry, parent,
+                        call.name(), call.id())).toList());
+        return new Prompt(prompt.getInstructions(), copy);
     }
 
     /**
@@ -100,13 +116,65 @@ public final class SpringAiToolObservability {
     }
 
     static String toolCallId(ToolCallingObservationContext context) {
-        Correlation current = CURRENT.get();
-        if (current == null || context.getParentObservation() != current.parent()) {
-            return null;
-        }
-        CURRENT.remove(); // Even nested tool execution must not inherit this exact provider call.
-        return current.id();
+        return context.get(PROVIDER_TOOL_ID);
     }
 
-    private record Correlation(Observation parent, String id) {}
+    private static final class BoundCallback implements ToolCallback {
+        private final ToolCallback delegate;
+        private final ObservationRegistry registry;
+        private final Observation parent;
+        private final String providerName;
+        private final String providerId;
+        private ToolDefinition definition;
+
+        BoundCallback(ToolCallback delegate, ObservationRegistry registry, Observation parent,
+                      String providerName, String providerId) {
+            this.delegate = delegate;
+            this.registry = registry;
+            this.parent = parent;
+            this.providerName = providerName;
+            this.providerId = providerId;
+        }
+
+        @Override
+        public ToolDefinition getToolDefinition() {
+            definition = delegate.getToolDefinition();
+            return definition;
+        }
+
+        @Override
+        public ToolMetadata getToolMetadata() {
+            return delegate.getToolMetadata();
+        }
+
+        @Override
+        public String call(String input) {
+            markCurrentObservation();
+            return delegate.call(input);
+        }
+
+        @Override
+        public String call(String input, ToolContext context) {
+            markCurrentObservation();
+            return delegate.call(input, context);
+        }
+
+        private void markCurrentObservation() {
+            try {
+                Observation current = registry.getCurrentObservation();
+                if (current != null && current.getContext() instanceof ToolCallingObservationContext tool
+                        && tool.getParentObservation() == parent && definition != null
+                        && tool.getToolDefinition() == definition && providerName.equals(definition.name())) {
+                    tool.put(PROVIDER_TOOL_ID, providerId);
+                }
+            } catch (RuntimeException ignored) {
+                // Correlation cannot prevent the underlying application callback from running.
+            }
+        }
+
+        @Override
+        public String toString() {
+            return delegate.toString();
+        }
+    }
 }

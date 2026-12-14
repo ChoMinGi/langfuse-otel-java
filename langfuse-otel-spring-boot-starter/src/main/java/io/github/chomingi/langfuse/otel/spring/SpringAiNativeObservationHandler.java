@@ -62,10 +62,6 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
                 if (SpringAiToolObservability.isIdentifier(name)) {
                     span.setAttribute("gen_ai.tool.name", name);
                 }
-                String id = SpringAiToolObservability.toolCallId(tool);
-                if (id != null) {
-                    span.setAttribute("gen_ai.tool.call.id", id);
-                }
             } catch (RuntimeException ignored) {
                 // Tool identification cannot prevent the framework from running a tool.
             }
@@ -111,6 +107,10 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
                     }
                 }
             } else if (context instanceof ToolCallingObservationContext tool) {
+                String id = SpringAiToolObservability.toolCallId(tool);
+                if (id != null) {
+                    span.setAttribute("gen_ai.tool.call.id", id);
+                }
                 langfuse.recordInput(span, tool.getToolCallArguments());
                 if (context.getError() == null) {
                     langfuse.recordOutput(span, tool.getToolCallResult());

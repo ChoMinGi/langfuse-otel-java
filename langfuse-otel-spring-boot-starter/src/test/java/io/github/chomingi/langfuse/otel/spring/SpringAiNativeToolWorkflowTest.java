@@ -61,6 +61,8 @@ class SpringAiNativeToolWorkflowTest {
     private static final String ID = "call_coupon_1";
     private static final String ARG = "private-fixture-coupon";
     private static final String RESULT = "private-fixture-eligible";
+    private static final String TOOL_DESCRIPTION = "private-fixture-tool-description";
+    private static final String TOOL_SCHEMA = "private-fixture-tool-schema";
     private static final String TYPE = "langfuse.observation.type";
     private static final String USAGE = "langfuse.observation.usage_details";
 
@@ -356,12 +358,19 @@ class SpringAiNativeToolWorkflowTest {
                             "spring.ai.tool.call.arguments", ARG));
                     context.addLowCardinalityKeyValue(io.micrometer.common.KeyValue.of(
                             "gen_ai.tool.call.result", RESULT));
+                    context.addHighCardinalityKeyValue(io.micrometer.common.KeyValue.of(
+                            "spring.ai.tool.definition.description", TOOL_DESCRIPTION));
+                    context.addLowCardinalityKeyValue(io.micrometer.common.KeyValue.of(
+                            "spring.ai.tool.definition.schema", TOOL_SCHEMA));
                 }
                 if (variant == Variant.RECOVERED_FAILURE) {
                     throw new IllegalArgumentException("private-fixture-error");
                 }
                 return RESULT;
-            }).inputType(CouponRequest.class).description("Lookup a synthetic coupon")
+            }).inputType(CouponRequest.class).description(TOOL_DESCRIPTION)
+                    .inputSchema("""
+                            {"type":"object","properties":{"code":{"type":"string","description":"%s"}}}
+                            """.formatted(TOOL_SCHEMA))
                     .toolMetadata(org.springframework.ai.tool.metadata.ToolMetadata.builder()
                             .returnDirect(variant == Variant.RETURN_DIRECT).build()).build();
             var model = OpenAiChatModel.builder()
@@ -430,6 +439,8 @@ class SpringAiNativeToolWorkflowTest {
             assertThat(provider.forceFlush().join(10, TimeUnit.SECONDS).isSuccess()).isTrue();
             var result = new Workflow(exporter.getFinishedSpanItems(), List.copyOf(requests), toolCalls.get());
             if (wire) {
+                String submittedTools = result.requests().get(0).path("tools").toString();
+                assertThat(submittedTools).contains(TOOL_DESCRIPTION, TOOL_SCHEMA);
                 int exported = 0;
                 for (byte[] bytes : wirePayloads) {
                     var request = ExportTraceServiceRequest.parseFrom(bytes);
@@ -558,10 +569,12 @@ class SpringAiNativeToolWorkflowTest {
                     evidence.put("inputTokens", in).put("outputTokens", out);
                 } else if (type.equals("TOOL")) {
                     tools++;
-                    assertThat(row.path("metadata").toString()).contains(ID);
+                    String observedCallId = row.path("metadata").path("attributes.gen_ai.tool.call.id").textValue();
+                    assertThat(observedCallId).as("Tool Call ID persisted by Langfuse").isEqualTo(ID);
                     assertThat(row.path("input").asText()).contains("[masked]-coupon");
                     assertThat(row.path("output").asText()).contains("[masked]-eligible");
-                    evidence.put("callId", ID).put("contentMasked", true);
+                    evidence.put("callId", ID).put("callIdField", "metadata.attributes.gen_ai.tool.call.id")
+                            .put("contentMasked", true);
                 }
             }
             assertThat(generations).isEqualTo(workflow.requests().size()).isEqualTo(2);

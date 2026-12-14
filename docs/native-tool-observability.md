@@ -66,11 +66,17 @@ by a model do not by themselves imply parallel execution.
 Spring AI's native tool context exposes the definition, arguments and result, but
 does not carry the provider Tool Call ID. The native manager copies that ID into
 the tool response after the tool observation has stopped. The helper provides
-correlation while the manager executes only when its selected generation has
-exactly one valid provider call. It does not match IDs by name, arguments, or
-order. An unsplit duplicate or multi-call batch still executes through Spring
-AI and retains the application's conversation history; its individual tool span
-IDs are left unset. The model spans still carry the provider's emitted and
+correlation while the default manager executes only when its selected generation
+has exactly one provider call with a valid, unique ID and the callback is
+explicitly supplied in the prompt options. The per-execution callback records
+the ID only when actually invoked in the active native tool observation with
+the same workflow parent and original ToolDefinition instance. The definition,
+metadata, result and exception policy are unchanged. A reentrant observation
+under the same parent cannot consume a pending ID. The helper
+does not infer IDs by name, arguments, or order and keeps no shared ThreadLocal.
+Calls resolved by a resolver without that marker and unsplit duplicate/multi-call
+batches still execute through Spring AI with the original history, without
+per-tool IDs. The model spans still carry the provider's emitted and
 returned ID lists. An application already splitting work across its own workers
 must validate that provider IDs are unique before splitting, and give each worker
 the exact call it selected. The helper does not split a batch, rewrite messages
@@ -113,12 +119,18 @@ application-managed concurrent workers with identical tool arguments, a native
 unsplit multi-call batch, Return Direct without a second model call, blank
 arguments, a later provider choice containing the tool call, and a recovered
 tool failure. The test receiver decodes every OTLP batch to check that the raw
-synthetic arguments, result, and exception do not escape in attributes or events;
-default/opt-in capture and redactor failure are tested separately.
+synthetic arguments, result, definition description and schema, and exception
+do not escape in attributes or events. Default/opt-in capture and redactor
+failure are tested separately. Dedicated boundary tests cover a resolver starting
+the same named tool with the same arguments under the same parent, duplicate
+or invalid provider IDs, nested explicit calls, and same-thread reuse after
+callback and resolver exceptions.
 
 The [sanitized 4.97.0 read-back](evidence/native-tool-workflow-langfuse-4.97.0.jsonl)
 contains the native workflow ID, parent edges, two `GENERATION` observations
 (5/3 and 11/7 tokens) and one `TOOL` with the provider ID and masked content.
+The read-back now checks the exact value at the flat JSON key
+`metadata["attributes.gen_ai.tool.call.id"]`.
 The explicit workflow root is a `SPAN`. The original provider usage is preserved
 without inventing provider data; this does not test a monetary price or bill.
 The same Docker check runs in CI and retains its own evidence artifact.

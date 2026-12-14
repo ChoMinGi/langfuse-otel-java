@@ -137,9 +137,16 @@ The same Docker check runs in CI and retains its own evidence artifact.
 Because this PR targets the unmerged P0 branch, a push to the exact stacked
 P1 branch runs the existing CI jobs; the main trigger and release gates are unchanged. The
 first recorded run preceded the stricter exact-ID rule and is retained with
-its original source commit. The second recorded run verifies the final
-strict-ID implementation with the same result, including the redacted Tool
-content and the actual provider ID.
+its original source commit. Later runs retained their exact source commits; the review run also checks
+the flat metadata key against the provider's actual ID.
+
+The [red/green review evidence](evidence/native-tool-correlation-review.jsonl)
+records the same-name/same-arguments resolver reentry and repeated provider ID
+on both Spring AI versions before and after the fix. The current tests also
+use one callback simultaneously under two roots and compare original
+definition/metadata identity, ToolContext contents, execution counts, Return
+Direct, and results. No ID is carried in the callback instance supplied by
+the application, and a subsequent unwrapped invocation does not inherit an ID.
 
 ## Upstream extension points
 

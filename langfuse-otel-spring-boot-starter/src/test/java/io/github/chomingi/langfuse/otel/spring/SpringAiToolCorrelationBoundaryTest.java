@@ -15,10 +15,17 @@ import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.ai.tool.metadata.ToolMetadata;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -98,6 +105,84 @@ class SpringAiToolCorrelationBoundaryTest {
                 "provider_reuse");
     }
 
+    @Test
+    void overlappingRequestsReuseTheSameCallbackWithoutChangingNativeExecution() throws Exception {
+        var registry = ObservationRegistry.create();
+        var byContext = new ConcurrentHashMap<String, String>();
+        var executionCounts = new ConcurrentHashMap<String, AtomicInteger>();
+        var ready = new CyclicBarrier(2);
+        var definition = ToolDefinition.builder().name(NAME).description("Same callback fixture")
+                .inputSchema("{\"type\":\"object\"}").build();
+        var metadata = ToolMetadata.builder().returnDirect(true).build();
+        var tenantA = new Object();
+        var tenantB = new Object();
+        var contexts = Map.of("first", tenantA, "second", tenantB, "unwrapped", tenantA);
+        registry.observationConfig().observationHandler(new ObservationHandler<ToolCallingObservationContext>() {
+            @Override
+            public boolean supportsContext(Observation.Context context) {
+                return context instanceof ToolCallingObservationContext;
+            }
+
+            @Override
+            public void onStop(ToolCallingObservationContext context) {
+                assertThat(context.getToolDefinition()).isSameAs(definition);
+                assertThat(context.getToolMetadata()).isSameAs(metadata);
+                String id = SpringAiToolObservability.toolCallId(context);
+                String old = byContext.putIfAbsent(context.getToolCallArguments(), id == null ? "<absent>" : id);
+                assertThat(old).isNull();
+            }
+        });
+        ToolCallback shared = new ToolCallback() {
+            @Override public ToolDefinition getToolDefinition() { return definition; }
+            @Override public ToolMetadata getToolMetadata() { return metadata; }
+            @Override public String call(String input) { throw new AssertionError("ToolContext was lost"); }
+            @Override public String call(String input, ToolContext context) {
+                assertThat(context.getContext().get("tenant")).isSameAs(contexts.get(input));
+                executionCounts.computeIfAbsent(input, ignored -> new AtomicInteger()).incrementAndGet();
+                if (!input.equals("unwrapped")) {
+                    try {
+                        ready.await(5, TimeUnit.SECONDS);
+                    } catch (Exception failure) {
+                        throw new AssertionError("Callbacks did not actually overlap", failure);
+                    }
+                }
+                return "result-" + input;
+            }
+        };
+        var manager = ToolCallingManager.builder().observationRegistry(registry).build();
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> verifySharedCall(registry, manager, shared, tenantA, "first", true));
+            var second = executor.submit(() -> verifySharedCall(registry, manager, shared, tenantB, "second", true));
+            first.get(8, TimeUnit.SECONDS);
+            second.get(8, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+        verifySharedCall(registry, manager, shared, tenantA, "unwrapped", false);
+        assertThat(byContext).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "first", "provider_first", "second", "provider_second", "unwrapped", "<absent>"));
+        assertThat(executionCounts).hasSize(3).allSatisfy((key, count) -> assertThat(count).hasValue(1));
+    }
+
+    private static void verifySharedCall(ObservationRegistry registry, ToolCallingManager manager,
+                                         ToolCallback shared, Object tenant, String input, boolean instrumented) {
+        Observation.createNotStarted("shared-callback-workflow", registry).observe(() -> {
+            var options = ToolCallingChatOptions.builder().toolCallbacks(shared)
+                    .toolContext(Map.of("tenant", tenant)).build();
+            var prompt = new Prompt("Synthetic shared callback", options);
+            String id = "provider_" + input;
+            var response = new ChatResponse(List.of(choice(id, input)));
+            var result = instrumented
+                    ? SpringAiToolObservability.executeToolCalls(registry, manager, prompt, response)
+                    : manager.executeToolCalls(prompt, response);
+            assertThat(result.returnDirect()).isTrue();
+            assertResult(result, id, "result-" + input);
+            assertThat(options.getToolCallbacks()).singleElement().isSameAs(shared);
+            assertThat(options.getToolContext().get("tenant")).isSameAs(tenant);
+        });
+    }
+
     private static final class Fixture {
         final ObservationRegistry registry = ObservationRegistry.create();
         final List<String> ids = new ArrayList<>();
@@ -163,10 +248,14 @@ class SpringAiToolCorrelationBoundaryTest {
     }
 
     private static Generation choice(String id) {
+        return choice(id, ARGUMENTS);
+    }
+
+    private static Generation choice(String id, String arguments) {
         return new Generation(new AssistantMessage("") {
             @Override public boolean hasToolCalls() { return true; }
             @Override public List<ToolCall> getToolCalls() {
-                return List.of(new ToolCall(id, "function", NAME, ARGUMENTS));
+                return List.of(new ToolCall(id, "function", NAME, arguments));
             }
         });
     }

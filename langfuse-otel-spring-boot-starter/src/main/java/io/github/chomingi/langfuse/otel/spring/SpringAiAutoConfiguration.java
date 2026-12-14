@@ -9,6 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Role;
+import org.springframework.context.annotation.Import;
 
 /**
  * Adds Langfuse tracing decorators to supported Spring AI model beans.
@@ -17,6 +18,7 @@ import org.springframework.context.annotation.Role;
 @ConditionalOnClass(name = "org.springframework.ai.chat.model.ChatModel")
 @ConditionalOnProperty(prefix = "langfuse", name = "enabled", havingValue = "true", matchIfMissing = true)
 @ConditionalOnBean(LangfuseOtel.class)
+@Import(SpringAiNativeObservationConfiguration.class)
 public class SpringAiAutoConfiguration {
 
     /**
@@ -27,6 +29,8 @@ public class SpringAiAutoConfiguration {
      */
     @Bean
     @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+    @ConditionalOnProperty(prefix = "langfuse.spring-ai", name = "instrumentation",
+            havingValue = "decorator", matchIfMissing = true)
     public static SpringAiChatModelBeanPostProcessor springAiChatModelBeanPostProcessor(ObjectProvider<LangfuseOtel> langfuseOtelProvider) {
         return new SpringAiChatModelBeanPostProcessor(langfuseOtelProvider);
     }
@@ -39,6 +43,8 @@ public class SpringAiAutoConfiguration {
      */
     @Bean
     @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+    @ConditionalOnProperty(prefix = "langfuse.spring-ai", name = "instrumentation",
+            havingValue = "decorator", matchIfMissing = true)
     public static SpringAiEmbeddingModelBeanPostProcessor springAiEmbeddingModelBeanPostProcessor(ObjectProvider<LangfuseOtel> langfuseOtelProvider) {
         return new SpringAiEmbeddingModelBeanPostProcessor(langfuseOtelProvider);
     }
@@ -51,6 +57,8 @@ public class SpringAiAutoConfiguration {
      */
     @Bean
     @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+    @ConditionalOnProperty(prefix = "langfuse.spring-ai", name = "instrumentation",
+            havingValue = "decorator", matchIfMissing = true)
     public static SpringAiImageModelBeanPostProcessor springAiImageModelBeanPostProcessor(ObjectProvider<LangfuseOtel> langfuseOtelProvider) {
         return new SpringAiImageModelBeanPostProcessor(langfuseOtelProvider);
     }

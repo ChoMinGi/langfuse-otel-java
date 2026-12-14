@@ -395,4 +395,14 @@ run_framework_test \
     "langchain4j response: langchain4j-input" \
     4 5 9
 
-echo "Langfuse Docker E2E passed for Spring AI and LangChain4j."
+echo "Checking native Spring AI Observation with the application-owned OTLP exporter..."
+./mvnw -B -ntp \
+    -pl langfuse-otel-spring-boot-starter -am \
+    -Dtest=SpringAiNativeObservationTest#nativeSpanIsReadableOnRealLangfuse \
+    -Dsurefire.failIfNoSpecifiedTests=false \
+    -Dlangfuse.native.e2e=true \
+    -Djavax.net.ssl.trustStore="${truststore}" \
+    -Djavax.net.ssl.trustStorePassword=changeit \
+    test
+
+echo "Langfuse Docker E2E passed for native Spring AI, legacy Spring AI and LangChain4j."

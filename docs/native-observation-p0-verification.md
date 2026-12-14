@@ -1,0 +1,60 @@
+# Spring AI native Observation P0 verification
+
+Verified on the Mingi MacBook on 2026-12-14 (JDK 17). The starting point is GitHub main
+`ccc44b082885a95d5decd5e65217d3230663b3bd`. The initial checkout was on a clean docs branch.
+Local main had 8 unique commits and was 134 commits behind origin/main; neither checkout was changed.
+
+## Reproduction and trace shape
+
+`SpringAiNativeObservationTest` sends exactly one request for each branch through the actual
+Spring AI OpenAI client, backed by a synthetic local HTTP/SSE response. Before the adapter, the
+count assertion expected 1 model span and received 2. The same app SDK and Micrometer OTel tracer
+were used for both paths.
+
+```text
+Before, Spring AI Observation plus the old starter:
+request-root
+└─ openai.chat  (starter)
+   └─ chat gpt-4o  (Micrometer)
+
+After, explicit langfuse.spring-ai.instrumentation=native:
+request-root
+└─ chat gpt-4o  (Micrometer, Langfuse GENERATION)
+```
+
+Langfuse Observations API v2 read-back, on the repo-pinned Docker 4.0.0-rc.2 and on a separate
+Docker 4.11.0 run, agreed:
+
+| Setup | Generations | Input tokens | Output tokens |
+| --- | ---: | ---: | ---: |
+| Official Spring AI + shared OTLP exporter only | 1 | 5 | 3 |
+| Official Spring AI + existing default starter | 2 | 10 | 6 |
+| Native mode, synchronous | 1 | 5 | 3 |
+| Native mode, completed stream | 1 | 5 | 3 |
+
+Existing legacy Spring AI and LangChain4j Docker tests also passed on 4.0.0-rc.2. Native mode
+preserves the SDK and trace/parent IDs, and explicitly adds response model, token usage and
+observation type. Basic tracing alone already works with the official integration: the value of
+this adapter is Langfuse context and controlled/redacted input, output and exception details on
+the same trace, rather than a second trace pipeline. No TTFT parity is claimed for native mode.
+
+## Compatibility and privacy
+
+- Public Core and starter API compatibility gates passed against 0.2.3 on Spring AI 1.0.9 and
+  1.1.8 (each: 370 passed, 3 skipped; opt-in Docker test runs separately). Existing coverage
+  thresholds passed unmodified. No changes to Core source or existing default instrumentation.
+- New checks cover successful SSE completion, upstream streaming HTTP error (default and redacted
+  payloads), cancellation without partial output, 12 concurrent requests without context mix,
+  external SDK usable after Spring context closes, and disabled/rejected/redacted/truncated
+  content for model and tool spans. Native log/capture switches that can bypass the policy are
+  rejected; framework logging outside Observation still needs application log filtering.
+- Both Docker runs used a disposable project, TLS, OTLP/HTTP Basic authentication and
+  `x-langfuse-ingestion-version: 4`. No credentials or real prompt data left the local test system.
+  The current [Langfuse OTLP guide](https://langfuse.com/integrations/native/opentelemetry)
+  also documents Bearer plus `langfuse-project-id`; Bearer and Langfuse Cloud were not exercised.
+  GitHub's latest release was 4.98.0, but Docker Hub and GHCR returned no manifest when tried
+  with 4.98.0 and 4.98. Do not treat the verified versions as proof of 4.98.0 runtime compatibility.
+
+Re-run the pinned fixture with `bash e2e/langfuse-docker/run.sh`. A second version was tested
+using the same fixture with web and worker image pins adjusted in a disposable copy, not in
+this branch. No remote push, merge, or Maven Central release was performed.

@@ -53,6 +53,42 @@ The library applies Langfuse context directly to spans it creates. It cannot add
 already-built external SDK. To copy the same metadata onto third-party spans, set the attributes
 yourself or install a span processor when building your SDK.
 
+## Opt in to native Spring AI Observation tracing
+
+Use this mode when a Boot application already sends Spring AI Micrometer observations through its own
+OpenTelemetry SDK. This is not an exporter. Keep Actuator observation auto-configuration, the
+Micrometer OpenTelemetry bridge, and your existing OTLP pipeline enabled. Use the same application's
+OpenTelemetry SDK for Micrometer and the starter. Do not manually register a second tracing handler
+on the same registry. The existing Spring AI decorator remains the default; LangChain4j is unchanged.
+
+```yaml
+langfuse:
+  otel-mode: external
+  spring-ai:
+    instrumentation: native
+```
+
+Boot selects the Langfuse-aware tracing handler **instead of** its generic handler for Spring AI
+model and tool observations. It uses the same Micrometer tracer and parent context,
+preserves native sampling and scope, and uses Core to apply content and exception capture policies.
+An application using other custom tracing handlers, auto-instrumentation agents, or manual
+`@ObserveGeneration` spans must still decide which layer owns each operation.
+
+To export to Langfuse, configure the application exporter for OTLP/HTTP, sending to
+`/api/public/otel/v1/traces` with `x-langfuse-ingestion-version: 4`.
+The [Langfuse OTLP guide](https://langfuse.com/integrations/native/opentelemetry) documents Basic
+authentication with public/secret keys, and Bearer authentication with a secret key and
+`langfuse-project-id`. Credentials are managed by the exporter, not this adapter.
+
+Leave Spring AI's prompt, completion, tool content, and observation error logging off: native mode
+rejects supported framework switches that bypass Langfuse capture. Configure `langfuse.content`,
+`langfuse.exception` and the existing redactors instead. Cancellation does not capture a partial
+model response. This applies to the adapter-owned spans, not arbitrary third-party telemetry or logs.
+Spring AI 1.0.x's `MessageAggregator` can still log a streaming exception outside Observation;
+if your log sink must not contain provider errors, filter that logger independently (for example,
+`logging.level.org.springframework.ai.chat.model.MessageAggregator=OFF`).
+Image and embedding binary/vector output are not recorded by the native adapter.
+
 ## Local Docker
 
 The Docker checks in this repository put a TLS proxy in front of Langfuse. Use that setup

@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # Run the unchanged gates for the stacked P1 branch while PR #46 is unmerged.
+    branches: [main, feat/native-spring-ai-tool-observability]
   pull_request:
     branches: [main]
 

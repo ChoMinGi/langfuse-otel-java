@@ -124,9 +124,10 @@ without inventing provider data; this does not test a monetary price or bill.
 The same Docker check runs in CI and retains its own evidence artifact.
 Because this PR targets the unmerged P0 branch, a push to the exact stacked
 P1 branch runs the existing CI jobs; the main trigger and release gates are unchanged. The
-first recorded run preceded the stricter exact-ID rule and additional edge
-cases; CI runs the same Docker read-back on the final branch. The first run is
-retained with its source commit rather than relabeled.
+first recorded run preceded the stricter exact-ID rule and is retained with
+its original source commit. The second recorded run verifies the final
+strict-ID implementation with the same result, including the redacted Tool
+content and the actual provider ID.
 
 ## Upstream extension points
 

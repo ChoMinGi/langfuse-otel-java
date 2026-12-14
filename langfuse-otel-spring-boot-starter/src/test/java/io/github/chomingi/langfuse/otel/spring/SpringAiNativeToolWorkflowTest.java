@@ -64,7 +64,7 @@ class SpringAiNativeToolWorkflowTest {
     private static final String TYPE = "langfuse.observation.type";
     private static final String USAGE = "langfuse.observation.usage_details";
 
-    private enum Variant { INTERNAL, SYNC, SSE, MULTI_TURN, PARALLEL, RECOVERED_FAILURE, CAPTURE, REDACTOR_FAILURE, DOCKER }
+    private enum Variant { INTERNAL, SYNC, SSE, MULTI_TURN, PARALLEL, NO_ARGUMENTS, MULTIPLE_CHOICES, RECOVERED_FAILURE, CAPTURE, REDACTOR_FAILURE, DOCKER }
 
     record CouponRequest(String code) {}
 
@@ -125,6 +125,17 @@ class SpringAiNativeToolWorkflowTest {
                         "{\"input\":11,\"output\":7,\"total\":18}");
         assertThat(workflow.spansOfType("tool")).singleElement()
                 .satisfies(s -> assertThat(attr(s, "gen_ai.tool.call.id")).isEqualTo(ID));
+    }
+
+    @Test
+    void nativeManagerCorrelatesAnEmptyArgumentAndASecondProviderChoice() throws Exception {
+        for (Variant variant : List.of(Variant.NO_ARGUMENTS, Variant.MULTIPLE_CHOICES)) {
+            Workflow workflow = run(true, variant);
+            assertThat(workflow.spansOfType("tool")).singleElement()
+                    .satisfies(s -> assertThat(attr(s, "gen_ai.tool.call.id")).isEqualTo(ID));
+            assertThat(workflow.requests()).hasSize(2);
+            assertThat(workflow.tools()).isOne();
+        }
     }
 
     @Test
@@ -221,6 +232,21 @@ class SpringAiNativeToolWorkflowTest {
                     "function":{"name":"%s","arguments":"{\\"code\\":\\"%s\\"}"}}]},"finish_reason":"tool_calls"}],
                     "usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}}
                     """.formatted(received == 0 ? ID : "call_coupon_2", TOOL, ARG);
+            if (!finalRound && (variant == Variant.NO_ARGUMENTS || variant == Variant.MULTIPLE_CHOICES)) {
+                var response = JSON.readTree(reply);
+                var choices = (com.fasterxml.jackson.databind.node.ArrayNode) response.path("choices");
+                if (variant == Variant.NO_ARGUMENTS) {
+                    var function = (com.fasterxml.jackson.databind.node.ObjectNode) choices.get(0).path("message")
+                            .path("tool_calls").get(0).path("function");
+                    function.put("arguments", "");
+                } else {
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) choices.get(0)).put("index", 1);
+                    choices.insert(0, JSON.readTree("""
+                            {"index":0,"message":{"role":"assistant","content":"alternate"},"finish_reason":"stop"}
+                            """));
+                }
+                reply = response.toString();
+            }
             if (!finalRound && variant == Variant.PARALLEL) {
                 var response = JSON.readTree(reply);
                 var calls = (com.fasterxml.jackson.databind.node.ArrayNode) response.path("choices").get(0)
@@ -271,7 +297,7 @@ class SpringAiNativeToolWorkflowTest {
             }
             ToolCallingManager manager = managerBuilder.build();
             var callback = FunctionToolCallback.builder(TOOL, (CouponRequest request) -> {
-                assertThat(request.code()).isEqualTo(ARG);
+                assertThat(request.code()).isEqualTo(variant == Variant.NO_ARGUMENTS ? null : ARG);
                 toolCalls.incrementAndGet();
                 if (variant == Variant.PARALLEL) {
                     try {

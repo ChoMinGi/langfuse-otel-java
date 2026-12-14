@@ -10,6 +10,7 @@ import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -45,8 +46,12 @@ public final class SpringAiToolObservability {
         Invocation current = null;
         try {
             if (!registry.isNoop() && registry.getCurrentObservation() != null) {
-                current = new Invocation(registry.getCurrentObservation(),
-                        response.getResult().getOutput().getToolCalls(), manager instanceof DefaultToolCallingManager);
+                // The native manager selects the first generation with tool calls, not necessarily choice 0.
+                var calls = response.getResults().stream().map(generation -> generation.getOutput())
+                        .filter(assistant -> assistant.hasToolCalls()).findFirst()
+                        .map(assistant -> assistant.getToolCalls()).orElseGet(List::of);
+                current = new Invocation(registry.getCurrentObservation(), calls,
+                        manager instanceof DefaultToolCallingManager);
             }
         } catch (RuntimeException ignored) {
             // Enrichment is optional and cannot change tool execution.
@@ -125,7 +130,11 @@ public final class SpringAiToolObservability {
             int match = -1;
             for (int i = 0; i < remaining.size(); i++) {
                 ToolCall candidate = remaining.get(i);
-                if (Objects.equals(name, candidate.name()) && Objects.equals(arguments, candidate.arguments())) {
+                String expectedArguments = candidate.arguments();
+                if (nativeSequentialOrder && !StringUtils.hasText(expectedArguments)) {
+                    expectedArguments = "{}"; // Spring normalizes an omitted/blank argument before invoking the callback.
+                }
+                if (Objects.equals(name, candidate.name()) && Objects.equals(arguments, expectedArguments)) {
                     if (match >= 0) {
                         return null; // A custom manager may reorder otherwise indistinguishable calls.
                     }

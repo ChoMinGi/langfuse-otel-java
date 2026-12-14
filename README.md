@@ -140,7 +140,7 @@ Your SDK or Collector must export to Langfuse; the library leaves its flush and 
 The [SDK setup guide](docs/spring-boot.md#choose-the-opentelemetry-sdk) covers bean selection,
 the OTLP endpoint, and authentication headers.
 
-### Native Spring AI Observation (opt-in)
+### Native Spring AI Observation (opt-in, unreleased)
 
 If Spring AI already emits Micrometer observations through your OpenTelemetry SDK, set
 `langfuse.otel-mode=external` and `langfuse.spring-ai.instrumentation=native`. Keep the Boot
@@ -160,7 +160,7 @@ See the [reproducible trace comparison](docs/native-observation-p0-verification.
 [configuration and logging boundaries](docs/spring-boot.md#opt-in-to-native-spring-ai-observation-tracing).
 
 For the **standalone** exporter, Basic is still the default (public + secret key). To use
-Bearer instead, pass `.projectId(projectId).secretKey(secretKey)` or set
+Bearer instead (unreleased; not available in 0.2.3), pass `.projectId(projectId).secretKey(secretKey)` or set
 `langfuse.project-id` and `langfuse.secret-key`; omit the public key. External mode
 continues to use the application's exporter settings.
 
@@ -173,7 +173,7 @@ The starter supports these model calls through Spring-managed proxies:
 | Spring AI | Chat, streaming chat, embeddings, and images |
 | LangChain4j | Chat, streaming chat, embeddings, and image generation/editing |
 
-It records model names, available token usage, model parameters, and streaming first-token timing.
+It records model names, available token usage, and model parameters. Streaming first-token timing is provided by the decorator; native-mode parity is not verified.
 Errors include the exception type by default. Input, output, exception messages, and stack traces
 require opt-in. See the [method list and proxy limits](docs/spring-boot.md#what-gets-traced).
 

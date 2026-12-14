@@ -24,6 +24,13 @@ jobs:
     with:
       checkout_ref: ${{ github.sha }}
 
+  docker-e2e:
+    name: framework Docker E2E
+    uses: ./.github/workflows/docker-e2e.yml
+    with:
+      langfuse_version: "4.97.0"
+      checkout_ref: ${{ github.sha }}
+
   verify:
     name: verify (Java 17, package + Javadoc)
     runs-on: ubuntu-latest

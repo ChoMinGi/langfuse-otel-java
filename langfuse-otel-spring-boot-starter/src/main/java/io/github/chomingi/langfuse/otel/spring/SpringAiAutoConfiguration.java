@@ -3,6 +3,7 @@ package io.github.chomingi.langfuse.otel.spring;
 import io.github.chomingi.langfuse.otel.LangfuseOtel;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -10,6 +11,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Role;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
 
 /**
  * Adds Langfuse tracing decorators to supported Spring AI model beans.
@@ -20,6 +22,22 @@ import org.springframework.context.annotation.Import;
 @ConditionalOnBean(LangfuseOtel.class)
 @Import(SpringAiNativeObservationConfiguration.class)
 public class SpringAiAutoConfiguration {
+
+    private enum InstrumentationMode { DECORATOR, NATIVE }
+
+    @Bean
+    static InitializingBean validateSpringAiInstrumentationMode(Environment environment) {
+        return () -> {
+            String mode = environment.getProperty("langfuse.spring-ai.instrumentation", "decorator");
+            for (InstrumentationMode supported : InstrumentationMode.values()) {
+                if (supported.name().equalsIgnoreCase(mode)) {
+                    return;
+                }
+            }
+            throw new IllegalStateException(
+                    "langfuse.spring-ai.instrumentation must be 'decorator' or 'native'");
+        };
+    }
 
     /**
      * Creates infrastructure that decorates Spring AI chat models.

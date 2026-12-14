@@ -51,7 +51,7 @@ the same trace, rather than a second trace pipeline. No TTFT parity is claimed f
 - Both Docker runs used a disposable project, TLS, OTLP/HTTP Basic authentication and
   `x-langfuse-ingestion-version: 4`. No credentials or real prompt data left the local test system.
   The current [Langfuse OTLP guide](https://langfuse.com/integrations/native/opentelemetry)
-  also documents Bearer plus `langfuse-project-id`; Bearer and Langfuse Cloud were not exercised.
+  also documents Bearer plus `langfuse-project-id`; Bearer was not exercised in those two baseline runs; see the 4.97.0 gate below. Langfuse Cloud was not tested.
   GitHub's latest release was 4.98.0, but Docker Hub and GHCR returned no manifest when tried
   with 4.98.0 and 4.98. Do not treat the verified versions as proof of 4.98.0 runtime compatibility.
 
@@ -121,3 +121,21 @@ Both runs passed the existing coverage thresholds and japicmp source/binary comp
 against 0.2.3. The two skipped tests common to both rows are the separately exercised
 4.97.0 Docker tests. The two additional skips in the default row are the LangChain4j
 1.18 cancellation regressions; both ran in the second row.
+
+## Draft PR CI follow-up
+
+The Java 17 / Spring AI 1.1.8 failure in GitHub CI #116 occurred while the test
+counted HTTP request batches, after only one had been observed. That count is not
+an OTLP guarantee. The wire fixture now places its batch processor ahead of the
+in-memory observer, waits for force-flush and checks the decoded root and model
+span IDs, trace membership, parent link and redaction regardless of batch count.
+The previously failing test passed eight consecutive local runs on Java 17 with
+Spring AI 1.1.8 and LangChain4j 1.18.0. The baseline commit remains unchanged.
+
+The starter rejects unknown `langfuse.spring-ai.instrumentation` values instead of
+silently disabling both modes. The default remains `decorator`.
+
+Use the GitHub **Docker E2E** workflow to select a pinned version. Ordinary PR CI and
+the release quality gate call this workflow with 4.97.0; the latter targets the
+resolved release commit and does not give that job publish credentials. The workflow
+keeps only the sanitized comparison/authentication evidence as an artifact.

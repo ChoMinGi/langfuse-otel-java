@@ -72,6 +72,21 @@ class LangfuseOtelAutoConfigurationTest {
     }
 
     @Test
+    void rejectsUnknownSpringAiInstrumentationAtStartup() {
+        contextRunner.withPropertyValues("langfuse.spring-ai.instrumentation=natvie").run(context ->
+                assertThat(context.getStartupFailure()).hasRootCauseMessage(
+                        "langfuse.spring-ai.instrumentation must be 'decorator' or 'native'"));
+    }
+
+    @Test
+    void acceptsExplicitDecoratorWithoutChangingLegacyBeans() {
+        contextRunner.withPropertyValues("langfuse.spring-ai.instrumentation=decorator").run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).hasSingleBean(SpringAiChatModelBeanPostProcessor.class);
+        });
+    }
+
+    @Test
     void starterCanBeDisabled() {
         contextRunner.withPropertyValues("langfuse.enabled=false")
                 .run(context -> {

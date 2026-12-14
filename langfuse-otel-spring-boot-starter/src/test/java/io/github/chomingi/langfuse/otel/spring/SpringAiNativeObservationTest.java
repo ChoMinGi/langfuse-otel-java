@@ -26,11 +26,15 @@ import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
+import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
 import java.util.Collection;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ChatModel;
@@ -201,7 +205,7 @@ class SpringAiNativeObservationTest {
                 output.write(json);
             }
         });
-        var payloads = new CopyOnWriteArrayList<byte[]>();
+        BlockingQueue<byte[]> payloads = new LinkedBlockingQueue<>();
         server.createContext("/otel-proof", exchange -> {
             payloads.add(exchange.getRequestBody().readAllBytes());
             exchange.sendResponseHeaders(200, -1);
@@ -209,7 +213,7 @@ class SpringAiNativeObservationTest {
         });
         server.start();
         InMemorySpanExporter exporter = InMemorySpanExporter.create();
-        var providerBuilder = SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exporter));
+        var providerBuilder = SdkTracerProvider.builder();
         String host = docker ? System.getenv("LANGFUSE_HOST") : null;
         String authorization = docker ? "Basic " + Base64.getEncoder().encodeToString(
                 (System.getenv("LANGFUSE_PUBLIC_KEY") + ":" + System.getenv("LANGFUSE_SECRET_KEY"))
@@ -226,9 +230,12 @@ class SpringAiNativeObservationTest {
         boolean wireProof = !docker && mode.startsWith("native")
                 && (scenario == Scenario.STREAM || scenario == Scenario.FAIL);
         if (wireProof) {
-            providerBuilder.addSpanProcessor(SimpleSpanProcessor.create(OtlpHttpSpanExporter.builder()
-                    .setEndpoint("http://127.0.0.1:" + server.getAddress().getPort() + "/otel-proof").build()));
+            // Queue the wire export before the in-memory processor exposes the span as finished.
+            providerBuilder.addSpanProcessor(BatchSpanProcessor.builder(OtlpHttpSpanExporter.builder()
+                    .setEndpoint("http://127.0.0.1:" + server.getAddress().getPort() + "/otel-proof").build())
+                    .setScheduleDelay(Duration.ofHours(1)).build());
         }
+        providerBuilder.addSpanProcessor(SimpleSpanProcessor.create(exporter));
         AtomicInteger failingExports = new AtomicInteger();
         if (scenario == Scenario.TELEMETRY_FAILURE) {
             providerBuilder.addSpanProcessor(SimpleSpanProcessor.create(new SpanExporter() {
@@ -375,7 +382,7 @@ class SpringAiNativeObservationTest {
                             }
                             if (wireProof) {
                                 assertThat(provider.forceFlush().join(10, TimeUnit.SECONDS).isSuccess()).isTrue();
-                                assertWirePayload(payloads, scenario, capture);
+                                assertWirePayload(payloads, child, scenario, capture);
                             }
                             if (docker) {
                                 assertThat(provider.forceFlush().join(10, TimeUnit.SECONDS).isSuccess()).isTrue();
@@ -431,27 +438,37 @@ class SpringAiNativeObservationTest {
             server.stop(0);
         }
     }
-    private static void assertWirePayload(List<byte[]> payloads, Scenario scenario, boolean capture) throws Exception {
-        // Decode the complete request: resource/scope, span data, nested events, status and links.
-        assertThat(payloads).hasSize(2);
-        int exportedSpans = 0;
+    private static void assertWirePayload(BlockingQueue<byte[]> payloads, SpanData child,
+                                          Scenario scenario, boolean capture) throws Exception {
+        // Force-flush completes the exporter, then drain all received batches irrespective of request count.
+        List<byte[]> snapshot = new ArrayList<>();
+        payloads.drainTo(snapshot);
+        var wireSpans = new ArrayList<io.opentelemetry.proto.trace.v1.Span>();
         StringBuilder decoded = new StringBuilder();
-        for (byte[] bytes : payloads) {
+        for (byte[] bytes : snapshot) {
             var request = ExportTraceServiceRequest.parseFrom(bytes);
             decoded.append(request);
             for (var resource : request.getResourceSpansList()) {
                 for (var scope : resource.getScopeSpansList()) {
-                    exportedSpans += scope.getSpansCount();
+                    wireSpans.addAll(scope.getSpansList());
                 }
             }
         }
-        assertThat(exportedSpans).isEqualTo(2);
+        HexFormat hex = HexFormat.of();
+        assertThat(wireSpans).extracting(s -> hex.formatHex(s.getSpanId().toByteArray()))
+                .containsExactlyInAnyOrder(child.getParentSpanId(), child.getSpanId());
+        assertThat(wireSpans).allSatisfy(span ->
+                assertThat(hex.formatHex(span.getTraceId().toByteArray())).isEqualTo(child.getTraceId()));
+        var generation = wireSpans.stream()
+                .filter(span -> hex.formatHex(span.getSpanId().toByteArray()).equals(child.getSpanId()))
+                .findFirst().orElseThrow();
+        assertThat(hex.formatHex(generation.getParentSpanId().toByteArray())).isEqualTo(child.getParentSpanId());
         assertThat(decoded.toString()).doesNotContain("synthetic input", "synthetic response",
                 "synthetic provider secret", "synthetic-test-key");
         if (capture && scenario == Scenario.STREAM) {
-            assertThat(decoded.toString()).contains("[redacted] input", "[redacted] response");
+            assertThat(generation.getAttributesList().toString()).contains("[redacted] input", "[redacted] response");
         } else if (capture && scenario == Scenario.FAIL) {
-            assertThat(decoded.toString()).contains("[redacted error]");
+            assertThat(generation.getEventsList().toString()).contains("[redacted error]");
         } else {
             assertThat(decoded.toString()).doesNotContain("exception.message", "exception.stacktrace");
         }

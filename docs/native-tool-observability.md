@@ -14,7 +14,9 @@ the final answer. The tools and responses contained no customer data.
 | Measurement | First round | Second round | Workflow sum |
 | --- | ---: | ---: | ---: |
 | Provider input / output tokens | 5 / 3 | 11 / 7 | 16 / 10 (26 total) |
-| P0 native spans' input / output tokens | 5 / 3 | 16 / 10 | 21 / 13 (34 total) |
+| Official Spring AI internal loop (standard OTel usage attributes) | 5 / 3 | 16 / 10 | 21 / 13 (34 total) |
+| P0 native adapter with internal loop (Langfuse usage details) | 5 / 3 | 16 / 10 | 21 / 13 (34 total) |
+| P1 opt-in external loop (Langfuse usage details) | 5 / 3 | 11 / 7 | 16 / 10 (26 total) |
 
 With an application-owned workflow observation, the synchronous native topology
 was a root with three siblings: first model round, one tool execution, second model
@@ -64,11 +66,15 @@ by a model do not by themselves imply parallel execution.
 Spring AI's native tool context exposes the definition, arguments and result, but
 does not carry the provider Tool Call ID. The native manager copies that ID into
 the tool response after the tool observation has stopped. The helper provides
-correlation while the manager executes; it does not alter the input or returned
-messages. Correlation is scoped to the executing thread and matching parent
-observation. Unsafe identifiers or ambiguous tool matches within a response are omitted rather
-than guessed. An application that splits a response across workers must reject duplicate
-IDs before splitting: each worker can only validate the subset it receives.
+correlation while the manager executes only when its selected generation has
+exactly one valid provider call. It does not match IDs by name, arguments, or
+order. An unsplit duplicate or multi-call batch still executes through Spring
+AI and retains the application's conversation history; its individual tool span
+IDs are left unset. The model spans still carry the provider's emitted and
+returned ID lists. An application already splitting work across its own workers
+must validate that provider IDs are unique before splitting, and give each worker
+the exact call it selected. The helper does not split a batch, rewrite messages
+or add retries on its own.
 
 A correlated tool span records `gen_ai.tool.call.id` and an eligible tool name
 as metadata. Generation spans may record compact IDs for tool calls emitted by
@@ -103,7 +109,8 @@ The tests use a real `OpenAiChatModel` connected to a loopback HTTP/SSE provider
 and a deterministic coupon callback. They compare native Spring AI without the
 starter and the P0 internal loop against the explicit application loop. On both
 Spring AI versions they cover a single tool turn, a second tool round, SSE,
-application-managed concurrent workers with identical tool arguments, blank
+application-managed concurrent workers with identical tool arguments, a native
+unsplit multi-call batch, Return Direct without a second model call, blank
 arguments, a later provider choice containing the tool call, and a recovered
 tool failure. The test receiver decodes every OTLP batch to check that the raw
 synthetic arguments, result, and exception do not escape in attributes or events;
@@ -115,8 +122,33 @@ contains the native workflow ID, parent edges, two `GENERATION` observations
 The explicit workflow root is a `SPAN`. The original provider usage is preserved
 without inventing provider data; this does not test a monetary price or bill.
 The same Docker check runs in CI and retains its own evidence artifact. The
-first recorded run used the implementation before the follow-up blank-argument
-and multi-choice fixes; CI runs the checks on the final branch.
+first recorded run preceded the stricter exact-ID rule and additional edge
+cases; CI runs the same Docker read-back on the final branch. The first run is
+retained with its source commit rather than relabeled.
+
+## Upstream extension points
+
+The [1.1.8 ToolCallAdvisor](https://github.com/spring-projects/spring-ai/blob/v1.1.8/spring-ai-client-chat/src/main/java/org/springframework/ai/chat/client/advisor/ToolCallAdvisor.java)
+is a supported way for an application to choose external orchestration. It
+disables the model's internal execution for its requests, sends each fresh
+round through the downstream advisor chain, and accepts a ToolCallingManager.
+An application can wrap its native manager at that seam and call the helper,
+but this library does not register or replace the advisor, and the advisor
+integration itself was source-reviewed, not run in this test matrix. This is
+not a hook into the default model-managed loop.
+
+The public OpenAiApi client methods can expose the typed per-request response
+or SSE chunks before aggregation; a custom client would be OpenAI-specific,
+would need separate retry/stream attribution, and can receive no usage from
+the provider. Neither version exposes exact per-round usage through the
+native ChatModelObservationContext for the internal loop. We do not add a
+transport interceptor or subtract inferred usage. See the
+[standalone upstream reproduction](native-tool-usage-upstream-repro.md).
+
+The [Spring AI 2.x migration notes](https://docs.spring.io/spring-ai/reference/2.0/upgrade-notes.html)
+describe moving model-internal execution to ToolCallingAdvisor or application
+execution. That is a possible future integration seam, not a Spring AI 2.x
+compatibility claim.
 
 ## Boundaries
 

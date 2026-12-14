@@ -64,7 +64,7 @@ class SpringAiNativeToolWorkflowTest {
     private static final String TYPE = "langfuse.observation.type";
     private static final String USAGE = "langfuse.observation.usage_details";
 
-    private enum Variant { INTERNAL, SYNC, SSE, MULTI_TURN, PARALLEL, NO_ARGUMENTS, MULTIPLE_CHOICES, RECOVERED_FAILURE, CAPTURE, REDACTOR_FAILURE, DOCKER }
+    private enum Variant { INTERNAL, SYNC, SSE, MULTI_TURN, PARALLEL, BATCH, RETURN_DIRECT, NO_ARGUMENTS, MULTIPLE_CHOICES, RECOVERED_FAILURE, CAPTURE, REDACTOR_FAILURE, DOCKER }
 
     record CouponRequest(String code) {}
 
@@ -72,6 +72,28 @@ class SpringAiNativeToolWorkflowTest {
         List<SpanData> spansOfType(String type) {
             return spans.stream().filter(span -> type.equals(attr(span, TYPE))).toList();
         }
+    }
+
+    @Test
+    void officialInternalLoopReportsCumulativeUsageWithoutLoadingTheStarter() throws Exception {
+        Workflow official = run(false, Variant.INTERNAL);
+        var models = official.spans().stream().filter(span -> span.getName().startsWith("chat ")).toList();
+        assertThat(official.requests()).hasSize(2);
+        assertThat(official.tools()).isOne();
+        assertThat(models).extracting(s -> attr(s, "gen_ai.usage.input_tokens")).containsExactly("5", "16");
+        assertThat(models).extracting(s -> attr(s, "gen_ai.usage.output_tokens")).containsExactly("3", "10");
+        assertThat(models).allSatisfy(s -> assertThat(attr(s, TYPE)).isNull());
+        var report = JSON.createObjectNode().put("providerCalls", 2).put("toolExecutions", 1);
+        var rounds = report.putArray("rounds");
+        for (int i = 0; i < models.size(); i++) {
+            var span = models.get(i);
+            rounds.addObject().put("id", span.getSpanId()).put("traceId", span.getTraceId())
+                    .put("parentId", span.getParentSpanId())
+                    .put("providerInput", i == 0 ? 5 : 11).put("providerOutput", i == 0 ? 3 : 7)
+                    .put("observationInput", Integer.parseInt(attr(span, "gen_ai.usage.input_tokens")))
+                    .put("observationOutput", Integer.parseInt(attr(span, "gen_ai.usage.output_tokens")));
+        }
+        System.out.println("P1_UPSTREAM_USAGE_EVIDENCE " + JSON.writeValueAsString(report));
     }
 
     @Test
@@ -168,6 +190,27 @@ class SpringAiNativeToolWorkflowTest {
     }
 
     @Test
+    void anUnpartitionedBatchKeepsProviderHistoryButDoesNotGuessEitherToolSpanId() throws Exception {
+        Workflow workflow = run(true, Variant.BATCH);
+        assertThat(workflow.requests()).hasSize(2);
+        assertThat(workflow.tools()).isEqualTo(2);
+        assertThat(workflow.spansOfType("tool")).hasSize(2)
+                .allSatisfy(span -> assertThat(attr(span, "gen_ai.tool.call.id")).isNull());
+        assertThat(workflow.requests().get(1).path("messages").findValuesAsText("tool_call_id"))
+                .containsExactly(ID, "call_coupon_2");
+    }
+
+    @Test
+    void returnDirectPreservesTheNativeResultAndDoesNotRequestAnotherGeneration() throws Exception {
+        Workflow workflow = run(true, Variant.RETURN_DIRECT);
+        assertThat(workflow.requests()).hasSize(1);
+        assertThat(workflow.tools()).isOne();
+        assertThat(workflow.spansOfType("generation")).hasSize(1);
+        assertThat(workflow.spansOfType("tool")).singleElement()
+                .satisfies(span -> assertThat(attr(span, "gen_ai.tool.call.id")).isEqualTo(ID));
+    }
+
+    @Test
     void toolCaptureIsOffByDefaultAndPoliciesApplyToFullWirePayload() throws Exception {
         for (Variant variant : List.of(Variant.SYNC, Variant.CAPTURE, Variant.REDACTOR_FAILURE)) {
             Workflow workflow = run(true, variant);
@@ -247,7 +290,7 @@ class SpringAiNativeToolWorkflowTest {
                 }
                 reply = response.toString();
             }
-            if (!finalRound && variant == Variant.PARALLEL) {
+            if (!finalRound && (variant == Variant.PARALLEL || variant == Variant.BATCH)) {
                 var response = JSON.readTree(reply);
                 var calls = (com.fasterxml.jackson.databind.node.ArrayNode) response.path("choices").get(0)
                         .path("message").path("tool_calls");
@@ -318,7 +361,9 @@ class SpringAiNativeToolWorkflowTest {
                     throw new IllegalArgumentException("private-fixture-error");
                 }
                 return RESULT;
-            }).inputType(CouponRequest.class).description("Lookup a synthetic coupon").build();
+            }).inputType(CouponRequest.class).description("Lookup a synthetic coupon")
+                    .toolMetadata(org.springframework.ai.tool.metadata.ToolMetadata.builder()
+                            .returnDirect(variant == Variant.RETURN_DIRECT).build()).build();
             var model = OpenAiChatModel.builder()
                     .openAiApi(OpenAiApi.builder().baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
                             .apiKey("fixture-key").build())
@@ -356,10 +401,22 @@ class SpringAiNativeToolWorkflowTest {
                     var response = call(model, prompt, registry, variant);
                     for (int rounds = 0; !internal && response.hasToolCalls(); rounds++) {
                         assertThat(rounds).isLessThan(3);
-                        List<Message> next = variant == Variant.PARALLEL
-                                ? parallelHistory(registry, manager, prompt, response)
-                                : SpringAiToolObservability.executeToolCalls(registry, manager, prompt, response)
-                                        .conversationHistory();
+                        List<Message> next;
+                        if (variant == Variant.PARALLEL) {
+                            next = parallelHistory(registry, manager, prompt, response);
+                        } else {
+                            var execution = SpringAiToolObservability.executeToolCalls(registry, manager, prompt, response);
+                            next = execution.conversationHistory();
+                            if (execution.returnDirect()) {
+                                assertThat(variant).isEqualTo(Variant.RETURN_DIRECT);
+                                var direct = (ToolResponseMessage) next.get(next.size() - 1);
+                                assertThat(direct.getResponses()).singleElement().satisfies(tool -> {
+                                    assertThat(tool.id()).isEqualTo(ID);
+                                    assertThat(tool.responseData()).contains(RESULT);
+                                });
+                                return;
+                            }
+                        }
                         prompt = new Prompt(next, model.getDefaultOptions());
                         response = call(model, prompt, registry, variant);
                     }

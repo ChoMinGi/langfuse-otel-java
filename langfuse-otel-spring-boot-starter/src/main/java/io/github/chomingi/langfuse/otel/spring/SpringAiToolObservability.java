@@ -2,7 +2,6 @@ package io.github.chomingi.langfuse.otel.spring;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
-import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.DefaultToolCallingManager;
@@ -10,12 +9,8 @@ import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
-import org.springframework.util.StringUtils;
 
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
@@ -24,15 +19,17 @@ import java.util.regex.Pattern;
  * ObservationRegistry for both the workflow and tool manager. No spans are created here.
  */
 public final class SpringAiToolObservability {
-    private static final ThreadLocal<Invocation> CURRENT = new ThreadLocal<>();
+    private static final ThreadLocal<Correlation> CURRENT = new ThreadLocal<>();
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9_.:-]{1,128}");
 
     private SpringAiToolObservability() {}
 
     /**
      * Executes the original native tool manager unchanged, attaching correlation only to its
-     * observed callbacks on this thread. For parallel branches call this method on each worker
-     * with the response that worker handles and propagate the workflow Observation explicitly.
+     * observed callback on this thread when the native manager's selected generation contains
+     * exactly one provider call. A batch is executed unchanged, without guessing IDs for its spans.
+     * For parallel branches call this method on each worker with the response containing the single
+     * provider call assigned to that worker, and propagate the workflow Observation explicitly.
      *
      * @param registry the same registry used by the manager
      * @param manager the application-owned tool manager
@@ -42,16 +39,18 @@ public final class SpringAiToolObservability {
      */
     public static ToolExecutionResult executeToolCalls(ObservationRegistry registry, ToolCallingManager manager,
                                                         Prompt prompt, ChatResponse response) {
-        Invocation previous = CURRENT.get();
-        Invocation current = null;
+        Correlation previous = CURRENT.get();
+        Correlation current = null;
         try {
-            if (!registry.isNoop() && registry.getCurrentObservation() != null) {
-                // The native manager selects the first generation with tool calls, not necessarily choice 0.
+            Observation parent = registry.getCurrentObservation();
+            if (manager instanceof DefaultToolCallingManager && parent != null && !registry.isNoop()) {
+                // The native manager selects the first tool-bearing choice; custom managers need not.
                 var calls = response.getResults().stream().map(generation -> generation.getOutput())
                         .filter(assistant -> assistant.hasToolCalls()).findFirst()
                         .map(assistant -> assistant.getToolCalls()).orElseGet(List::of);
-                current = new Invocation(registry.getCurrentObservation(), calls,
-                        manager instanceof DefaultToolCallingManager);
+                if (calls.size() == 1 && isIdentifier(calls.get(0).id())) {
+                    current = new Correlation(parent, calls.get(0).id());
+                }
             }
         } catch (RuntimeException ignored) {
             // Enrichment is optional and cannot change tool execution.
@@ -101,54 +100,13 @@ public final class SpringAiToolObservability {
     }
 
     static String toolCallId(ToolCallingObservationContext context) {
-        Invocation invocation = CURRENT.get();
-        if (invocation == null || context.getParentObservation() != invocation.parent) {
+        Correlation current = CURRENT.get();
+        if (current == null || context.getParentObservation() != current.parent()) {
             return null;
         }
-        return invocation.match(context.getToolDefinition().name(), context.getToolCallArguments());
+        CURRENT.remove(); // Even nested tool execution must not inherit this exact provider call.
+        return current.id();
     }
 
-    private static final class Invocation {
-        private final Observation parent;
-        private final List<ToolCall> remaining;
-        private final HashSet<String> ambiguousIds = new HashSet<>();
-        private final boolean nativeSequentialOrder;
-
-        Invocation(Observation parent, List<ToolCall> calls, boolean nativeSequentialOrder) {
-            this.parent = parent;
-            this.remaining = new ArrayList<>(calls);
-            this.nativeSequentialOrder = nativeSequentialOrder;
-            var seen = new HashSet<String>();
-            for (ToolCall call : calls) {
-                if (!seen.add(call.id())) {
-                    ambiguousIds.add(call.id());
-                }
-            }
-        }
-
-        String match(String name, String arguments) {
-            int match = -1;
-            for (int i = 0; i < remaining.size(); i++) {
-                ToolCall candidate = remaining.get(i);
-                String expectedArguments = candidate.arguments();
-                if (nativeSequentialOrder && !StringUtils.hasText(expectedArguments)) {
-                    expectedArguments = "{}"; // Spring normalizes an omitted/blank argument before invoking the callback.
-                }
-                if (Objects.equals(name, candidate.name()) && Objects.equals(arguments, expectedArguments)) {
-                    if (match >= 0) {
-                        return null; // A custom manager may reorder otherwise indistinguishable calls.
-                    }
-                    match = i;
-                    if (nativeSequentialOrder) {
-                        break;
-                    }
-                }
-            }
-            if (match < 0) {
-                return null;
-            }
-            String id = remaining.remove(match).id();
-            return isIdentifier(id) && !ambiguousIds.contains(id) ? id : null;
-        }
-    }
+    private record Correlation(Observation parent, String id) {}
 }

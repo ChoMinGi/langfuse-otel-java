@@ -65,19 +65,21 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
             context.removeLowCardinalityKeyValues(RAW_CONTENT_KEYS);
             Span span = span(context);
             if (context instanceof ChatModelObservationContext chat) {
-                if (chat.getResponse() != null && chat.getResponse().getMetadata() != null) {
-                    var metadata = chat.getResponse().getMetadata();
-                    if (metadata.getModel() != null && !metadata.getModel().isBlank()) {
-                        span.setAttribute(LangfuseAttributes.OBSERVATION_MODEL, metadata.getModel());
+                var response = chat.getResponse();
+                var metadata = response == null ? null : response.getMetadata();
+                if (metadata != null) {
+                    String model = metadata.getModel();
+                    if (model != null && !model.isBlank()) {
+                        span.setAttribute(LangfuseAttributes.OBSERVATION_MODEL, model);
                     }
                     recordUsage(span, metadata.getUsage());
                 }
                 if (langfuse.getContentCapturePolicy().isInputCaptureEnabled()) {
                     langfuse.recordInput(span, chat.getRequest().getContents());
                 }
-                if (context.getError() == null && chat.getResponse() != null
+                if (context.getError() == null && response != null
                         && langfuse.getContentCapturePolicy().isOutputCaptureEnabled()) {
-                    List<String> contents = chat.getResponse().getResults().stream()
+                    List<String> contents = response.getResults().stream()
                             .map(g -> g.getOutput().getText()).filter(t -> t != null).toList();
                     if (!contents.isEmpty()) {
                         langfuse.recordOutput(span, contents.size() == 1 ? contents.get(0) : contents);

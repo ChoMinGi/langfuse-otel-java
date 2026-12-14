@@ -71,6 +71,24 @@ The quality profile adds static analysis, dependency-license checks, and a Cyclo
   -Dmaven.javadoc.skip=true clean verify
 ```
 
+The starter excludes the redundant `aopalliance:aopalliance:1.0` JAR from the optional
+`micrometer-tracing-bridge-otel → micrometer-tracing → aopalliance` dependency chain.
+Its required `spring-boot-starter-aop → spring-aop` dependency already provides
+`org.aopalliance`, including `MethodInvocation` used by Micrometer's annotation support
+and the interceptor interfaces used by this starter. The
+[AOP Alliance project](https://aopalliance.sourceforge.net/) and
+[published POM](https://repo.maven.apache.org/maven2/aopalliance/aopalliance/1.0/aopalliance-1.0.pom)
+identify the standalone artifact as Public Domain, not CC0. The exclusion removes a duplicate
+JAR from dependency resolution; it does not add a license alias, change the allowlist,
+or suppress a vulnerability finding.
+
+To verify that Spring AOP remains and the standalone JAR is absent from the reactor:
+
+```bash
+./mvnw -B -ntp -Pquality dependency:tree -Dverbose \
+  -Dincludes=io.micrometer:micrometer-tracing-bridge-otel,io.micrometer:micrometer-tracing,aopalliance:aopalliance,org.springframework:spring-aop
+```
+
 Live integration tests require Langfuse credentials:
 
 ```bash

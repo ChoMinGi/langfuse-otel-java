@@ -430,6 +430,20 @@ if [[ "${expected_langfuse_version}" == "4.97.0" ]]; then
         -Djavax.net.ssl.trustStore="${truststore}" \
         -Djavax.net.ssl.trustStorePassword=changeit \
         test
+
+    echo "Checking native Spring AI Tool Calling against Langfuse 4.97.0..."
+    ./mvnw -B -ntp \
+        -pl langfuse-otel-spring-boot-starter -am \
+        -Dtest=SpringAiNativeToolWorkflowTest#toolWorkflowIsReadableOnRealLangfuse \
+        -Dsurefire.failIfNoSpecifiedTests=false \
+        -Dlangfuse.tool.e2e=true \
+        -Djavax.net.ssl.trustStore="${truststore}" \
+        -Djavax.net.ssl.trustStorePassword=changeit \
+        test | tee "${work_dir}/native-tool-readback.log"
+    if ! grep -q '^P1_TOOL_EVIDENCE ' "${work_dir}/native-tool-readback.log"; then
+        echo "Missing sanitized native Tool Calling read-back evidence." >&2
+        exit 1
+    fi
 fi
 
 echo "Langfuse Docker E2E passed for native Spring AI, legacy Spring AI and LangChain4j."

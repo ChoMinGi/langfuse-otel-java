@@ -56,6 +56,8 @@ jobs:
           if [[ "$LANGFUSE_E2E_VERSION" == "4.97.0" ]]; then
             grep '^P0_AUTH_EVIDENCE ' "$RUNNER_TEMP/langfuse-docker-e2e.log" \
               | sed 's/^P0_AUTH_EVIDENCE //' > "$RUNNER_TEMP/langfuse-auth-evidence.jsonl"
+            grep '^P1_TOOL_EVIDENCE ' "$RUNNER_TEMP/langfuse-docker-e2e.log" \
+              | sed 's/^P1_TOOL_EVIDENCE //' > "$RUNNER_TEMP/langfuse-tool-evidence.jsonl"
           fi
 
       - name: Keep sanitized Docker comparison evidence

@@ -159,6 +159,10 @@ starter's Langfuse metadata and opt-in redaction and capture policies to that si
 See the [reproducible trace comparison](docs/native-observation-p0-verification.md) and
 [configuration and logging boundaries](docs/spring-boot.md#opt-in-to-native-spring-ai-observation-tracing).
 
+For application-managed Spring AI tool loops, the [native tool workflow guide](docs/native-tool-observability.md)
+shows how to correlate provider tool IDs without changing the trace hierarchy. Disable Spring AI's internal tool
+execution for this recipe so each model round reports its own usage rather than cumulative usage.
+
 For the **standalone** exporter, Basic is still the default (public + secret key). To use
 Bearer instead (unreleased; not available in 0.2.3), pass `.projectId(projectId).secretKey(secretKey)` or set
 `langfuse.project-id` and `langfuse.secret-key`; omit the public key. External mode

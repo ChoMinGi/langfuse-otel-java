@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import io.github.chomingi.langfuse.otel.ContentRedactor;
@@ -12,6 +13,7 @@ import io.github.chomingi.langfuse.otel.LangfuseContext;
 import io.github.chomingi.langfuse.otel.LangfuseTraceContext;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.observation.contextpropagation.ObservationThreadLocalAccessor;
 import io.micrometer.tracing.Tracer;
 import org.springframework.boot.actuate.autoconfigure.tracing.MicrometerTracingAutoConfiguration;
 import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
@@ -25,6 +27,11 @@ import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import io.opentelemetry.sdk.trace.data.SpanData;
+import io.opentelemetry.sdk.common.CompletableResultCode;
+import io.opentelemetry.sdk.trace.export.SpanExporter;
+import java.util.Collection;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -64,7 +71,38 @@ class SpringAiNativeObservationTest {
 
             """;
 
-    enum Scenario { SYNC, STREAM, FAIL, CANCEL, CONCURRENT, BLOCK_UNSAFE_CONFIG }
+    enum Scenario { SYNC, STREAM, FAIL, CANCEL, CONCURRENT, BLOCK_UNSAFE_CONFIG, NATIVE_DISABLED, NOOP_REGISTRY,
+        RESUBSCRIBE, RETRY, TIMEOUT, TELEMETRY_FAILURE }
+
+    @Test
+    void resubscribingFinishesOneSpanPerSubscription() throws Exception {
+        assertModelTrace("native", 2, false, Scenario.RESUBSCRIBE, true);
+    }
+
+    @Test
+    void retryFinishesOneSpanPerAttemptUnderTheSameParent() throws Exception {
+        assertModelTrace("native", 2, false, Scenario.RETRY, true);
+    }
+
+    @Test
+    void timeoutCancelsAndFinishesOneSpanWithoutCapturingPartialOutput() throws Exception {
+        assertModelTrace("native", 1, false, Scenario.TIMEOUT, true);
+    }
+
+    @Test
+    void failingRedactorAndExporterDoNotBreakTheModelCall() throws Exception {
+        assertModelTrace("native", 1, false, Scenario.TELEMETRY_FAILURE, true);
+    }
+
+    @Test
+    void optInWithDisabledNativeObservationsFailsWithActionableError() throws Exception {
+        assertModelTrace("native", 0, false, Scenario.NATIVE_DISABLED, false);
+    }
+
+    @Test
+    void optInWithNoopRegistryFailsWithActionableError() throws Exception {
+        assertModelTrace("native", 0, false, Scenario.NOOP_REGISTRY, false);
+    }
 
     @Test
     void completesNativeStreamAndAppliesRedactor() throws Exception {
@@ -122,9 +160,11 @@ class SpringAiNativeObservationTest {
 
     private void assertModelTrace(String mode, int expectedChildren, boolean docker, Scenario scenario, boolean capture) throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger calls = new AtomicInteger();
         server.createContext("/v1/chat/completions", exchange -> {
+            int call = calls.incrementAndGet();
             String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            if (scenario == Scenario.FAIL) {
+            if (scenario == Scenario.FAIL || scenario == Scenario.RETRY && call == 1) {
                 byte[] error = "{\"error\":{\"message\":\"synthetic provider secret\"}}".getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(400, error.length);
@@ -139,9 +179,9 @@ class SpringAiNativeObservationTest {
                 try (var output = exchange.getResponseBody()) {
                     output.write(SSE_CHUNK.getBytes(StandardCharsets.UTF_8));
                     output.flush();
-                    if (scenario == Scenario.CANCEL) {
+                    if (scenario == Scenario.CANCEL || scenario == Scenario.TIMEOUT) {
                         try {
-                            Thread.sleep(1000);
+                            Thread.sleep(1600);
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                         }
@@ -161,6 +201,12 @@ class SpringAiNativeObservationTest {
                 output.write(json);
             }
         });
+        var payloads = new CopyOnWriteArrayList<byte[]>();
+        server.createContext("/otel-proof", exchange -> {
+            payloads.add(exchange.getRequestBody().readAllBytes());
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
         server.start();
         InMemorySpanExporter exporter = InMemorySpanExporter.create();
         var providerBuilder = SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exporter));
@@ -177,9 +223,36 @@ class SpringAiNativeObservationTest {
                     .addHeader("x-langfuse-ingestion-version", "4")
                     .build()));
         }
+        boolean wireProof = !docker && mode.startsWith("native")
+                && (scenario == Scenario.STREAM || scenario == Scenario.FAIL);
+        if (wireProof) {
+            providerBuilder.addSpanProcessor(SimpleSpanProcessor.create(OtlpHttpSpanExporter.builder()
+                    .setEndpoint("http://127.0.0.1:" + server.getAddress().getPort() + "/otel-proof").build()));
+        }
+        AtomicInteger failingExports = new AtomicInteger();
+        if (scenario == Scenario.TELEMETRY_FAILURE) {
+            providerBuilder.addSpanProcessor(SimpleSpanProcessor.create(new SpanExporter() {
+                @Override
+                public CompletableResultCode export(Collection<SpanData> spans) {
+                    failingExports.incrementAndGet();
+                    throw new IllegalStateException("synthetic exporter outage");
+                }
+
+                @Override
+                public CompletableResultCode flush() {
+                    return CompletableResultCode.ofFailure();
+                }
+
+                @Override
+                public CompletableResultCode shutdown() {
+                    return CompletableResultCode.ofSuccess();
+                }
+            }));
+        }
         try (SdkTracerProvider provider = providerBuilder.build()) {
             OpenTelemetry otel = OpenTelemetrySdk.builder().setTracerProvider(provider).build();
-            ObservationRegistry registry = ObservationRegistry.create();
+            ObservationRegistry registry = scenario == Scenario.NOOP_REGISTRY
+                    ? ObservationRegistry.NOOP : ObservationRegistry.create();
             var micrometerTracer = new OtelTracer(otel.getTracer("micrometer"), new OtelCurrentTraceContext(), event -> {});
 
             var runner = new ApplicationContextRunner()
@@ -206,13 +279,30 @@ class SpringAiNativeObservationTest {
                 runner = runner.withPropertyValues("langfuse.content.capture-input=true",
                                 "langfuse.content.capture-output=true", "langfuse.exception.capture-message=true",
                                 "langfuse.exception.capture-stack-trace=true")
-                        .withBean(ContentRedactor.class, () -> (type, value) -> value.replace("synthetic", "[redacted]"))
+                        .withBean(ContentRedactor.class, () -> (type, value) -> {
+                            if (scenario == Scenario.TELEMETRY_FAILURE) {
+                                throw new IllegalStateException("synthetic redactor outage");
+                            }
+                            return value.replace("synthetic", "[redacted]");
+                        })
                         .withBean(ExceptionRedactor.class, () -> (type, value) -> "[redacted error]");
             }
             if (scenario == Scenario.BLOCK_UNSAFE_CONFIG) {
                 runner.withPropertyValues("spring.ai.chat.observations.log-prompt=true").run(context ->
                         assertThat(context.getStartupFailure()).hasRootCauseMessage(
                                 "Disable spring.ai.chat.observations.log-prompt in native mode; configure Langfuse capture policies instead"));
+                return;
+            }
+            if (scenario == Scenario.NATIVE_DISABLED) {
+                runner.withPropertyValues("management.observations.enable.gen_ai.client.operation=false").run(context ->
+                        assertThat(context.getStartupFailure()).hasRootCauseMessage(
+                                "Native Spring AI instrumentation requires management.observations.enable.gen_ai.client.operation"
+                                        + " to be enabled; use decorator mode to instrument without native observations"));
+                return;
+            }
+            if (scenario == Scenario.NOOP_REGISTRY) {
+                runner.run(context -> assertThat(context.getStartupFailure()).hasMessageContaining(
+                        "Native Spring AI instrumentation requires an active Boot ObservationRegistry"));
                 return;
             }
             runner.run(context -> {
@@ -226,6 +316,11 @@ class SpringAiNativeObservationTest {
                                                 Scenario.STREAM, exporter))).toList();
                                 for (int i = 0; i < futures.size(); i++) {
                                     SpanData child = futures.get(i).get(10, TimeUnit.SECONDS);
+                                    assertThat(child.getAttributes().get(AttributeKey.stringKey("user.id")))
+                                            .isEqualTo("fixture-user-" + i);
+                                    assertThat(child.getAttributes().get(AttributeKey.stringKey("session.id")))
+                                            .isEqualTo("fixture-session-" + i);
+                                    assertNoRawContent(child);
                                     assertThat(child.getAttributes().get(AttributeKey.stringKey("langfuse.observation.input")))
                                             .isEqualTo("[redacted] " + i);
                                 }
@@ -236,7 +331,7 @@ class SpringAiNativeObservationTest {
                             return;
                         }
                         Span root;
-                        if (scenario == Scenario.SYNC) {
+                        if (scenario == Scenario.SYNC || scenario == Scenario.TELEMETRY_FAILURE) {
                             root = otel.getTracer("test").spanBuilder("request-root").startSpan();
                             try (Scope ignored = root.makeCurrent();
                                     Scope langfuseScope = LangfuseContext.makeCurrent(
@@ -247,11 +342,21 @@ class SpringAiNativeObservationTest {
                                 root.end();
                             }
                         } else {
+                            if (scenario == Scenario.RETRY || scenario == Scenario.RESUBSCRIBE) {
+                                List<SpanData> children = traceRequests(registry, modelBean, "synthetic input", scenario, exporter, 2);
+                                assertThat(calls).hasValue(2);
+                                assertThat(children).extracting(SpanData::getSpanId).doesNotHaveDuplicates();
+                                assertThat(exporter.getFinishedSpanItems()).hasSize(3);
+                                assertThat(children.stream().filter(span -> span.getStatus().getStatusCode()
+                                        == StatusCode.ERROR).count()).isEqualTo(scenario == Scenario.RETRY ? 1 : 0);
+                                children.forEach(SpringAiNativeObservationTest::assertNoRawContent);
+                                return;
+                            }
                             SpanData child = traceRequest(registry, modelBean, "synthetic input", scenario, exporter);
                             assertThat(exporter.getFinishedSpanItems()).hasSize(2);
                             assertThat(child.getAttributes().get(AttributeKey.stringKey("langfuse.observation.type")))
                                     .isEqualTo("generation");
-                            assertThat(child.getAttributes().toString()).doesNotContain("synthetic input", "synthetic response");
+                            assertNoRawContent(child);
                             if (scenario == Scenario.FAIL) {
                                 assertThat(child.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
                                 assertThat(child.getEvents().toString()).doesNotContain("synthetic provider secret",
@@ -260,13 +365,17 @@ class SpringAiNativeObservationTest {
                                     assertThat(child.getEvents().toString()).contains("[redacted error]");
                                 }
                             }
-                            if (scenario == Scenario.CANCEL) {
+                            if (scenario == Scenario.CANCEL || scenario == Scenario.TIMEOUT) {
                                 assertThat(child.getAttributes().get(AttributeKey.stringKey("langfuse.observation.output")))
                                         .isNull();
                             }
                             if (scenario == Scenario.STREAM) {
                                 assertThat(child.getAttributes().get(AttributeKey.stringKey("langfuse.observation.output")))
                                         .isEqualTo("[redacted] response");
+                            }
+                            if (wireProof) {
+                                assertThat(provider.forceFlush().join(10, TimeUnit.SECONDS).isSuccess()).isTrue();
+                                assertWirePayload(payloads, scenario, capture);
                             }
                             if (docker) {
                                 assertThat(provider.forceFlush().join(10, TimeUnit.SECONDS).isSuccess()).isTrue();
@@ -300,6 +409,14 @@ class SpringAiNativeObservationTest {
                             assertThat(model.getAttributes().asMap().values())
                                     .doesNotContain("synthetic input", "synthetic response");
                         }
+                        if (scenario == Scenario.TELEMETRY_FAILURE) {
+                            SpanData model = spans.stream().filter(span -> !span.getName().equals("request-root"))
+                                    .findFirst().orElseThrow();
+                            assertThat(failingExports).hasValue(2);
+                            assertThat(model.getAttributes().get(AttributeKey.stringKey("langfuse.observation.input"))).isNull();
+                            assertThat(model.getAttributes().get(AttributeKey.stringKey("langfuse.observation.output"))).isNull();
+                            assertNoRawContent(model);
+                        }
                         if (docker) {
                             assertThat(provider.forceFlush().join(10, TimeUnit.SECONDS).isSuccess()).isTrue();
                             verifyLangfuse(host, authorization, root.getSpanContext().getTraceId(),
@@ -314,20 +431,71 @@ class SpringAiNativeObservationTest {
             server.stop(0);
         }
     }
+    private static void assertWirePayload(List<byte[]> payloads, Scenario scenario, boolean capture) throws Exception {
+        // Decode the complete request: resource/scope, span data, nested events, status and links.
+        assertThat(payloads).hasSize(2);
+        int exportedSpans = 0;
+        StringBuilder decoded = new StringBuilder();
+        for (byte[] bytes : payloads) {
+            var request = ExportTraceServiceRequest.parseFrom(bytes);
+            decoded.append(request);
+            for (var resource : request.getResourceSpansList()) {
+                for (var scope : resource.getScopeSpansList()) {
+                    exportedSpans += scope.getSpansCount();
+                }
+            }
+        }
+        assertThat(exportedSpans).isEqualTo(2);
+        assertThat(decoded.toString()).doesNotContain("synthetic input", "synthetic response",
+                "synthetic provider secret", "synthetic-test-key");
+        if (capture && scenario == Scenario.STREAM) {
+            assertThat(decoded.toString()).contains("[redacted] input", "[redacted] response");
+        } else if (capture && scenario == Scenario.FAIL) {
+            assertThat(decoded.toString()).contains("[redacted error]");
+        } else {
+            assertThat(decoded.toString()).doesNotContain("exception.message", "exception.stacktrace");
+        }
+    }
+
+    private static void assertNoRawContent(SpanData span) {
+        assertThat(span.getAttributes().toString()).doesNotContain("synthetic input", "synthetic response",
+                "synthetic provider secret", "gen_ai.prompt", "gen_ai.completion", "gen_ai.input.messages",
+                "gen_ai.output.messages");
+        assertThat(span.getStatus().getDescription()).doesNotContain("synthetic provider secret");
+        span.getEvents().forEach(event -> assertThat(event.getAttributes().toString())
+                .doesNotContain("synthetic input", "synthetic response", "synthetic provider secret"));
+    }
+
     private static SpanData traceRequest(ObservationRegistry registry, ChatModel model, String prompt,
                                          Scenario scenario, InMemorySpanExporter exporter) {
+        return traceRequests(registry, model, prompt, scenario, exporter, 1).get(0);
+    }
+
+    private static List<SpanData> traceRequests(ObservationRegistry registry, ChatModel model, String prompt,
+                                     Scenario scenario, InMemorySpanExporter exporter, int expected) {
         Observation parent = Observation.start("request-root", registry);
         String traceId;
         String parentId;
-        try (Observation.Scope scope = parent.openScope()) {
+        try (Observation.Scope scope = parent.openScope();
+                Scope metadataScope = LangfuseContext.makeCurrent(LangfuseTraceContext.builder()
+                        .userId("fixture-user-" + prompt.substring(prompt.lastIndexOf(' ') + 1))
+                        .sessionId("fixture-session-" + prompt.substring(prompt.lastIndexOf(' ') + 1)).build())) {
             traceId = Span.current().getSpanContext().getTraceId();
             parentId = Span.current().getSpanContext().getSpanId();
             var stream = model.stream(new Prompt(prompt));
-            if (scenario == Scenario.FAIL) {
-                assertThatThrownBy(() -> stream.blockLast(Duration.ofSeconds(8))).isInstanceOf(RuntimeException.class);
-            } else {
-                var terminal = scenario == Scenario.CANCEL ? stream.take(1) : stream;
-                assertThat(terminal.collectList().block(Duration.ofSeconds(8))).isNotEmpty();
+            var request = stream.contextWrite(context -> context.put(ObservationThreadLocalAccessor.KEY, parent));
+            switch (scenario) {
+                case FAIL -> assertThatThrownBy(() -> request.blockLast(Duration.ofSeconds(8)))
+                        .isInstanceOf(RuntimeException.class);
+                case TIMEOUT -> assertThatThrownBy(() -> request.timeout(Duration.ofMillis(500))
+                        .blockLast(Duration.ofSeconds(8))).hasRootCauseInstanceOf(java.util.concurrent.TimeoutException.class);
+                case RESUBSCRIBE -> {
+                    assertThat(request.collectList().block(Duration.ofSeconds(8))).isNotEmpty();
+                    assertThat(request.collectList().block(Duration.ofSeconds(8))).isNotEmpty();
+                }
+                case RETRY -> assertThat(stream.retry(1).contextWrite(context -> context.put(ObservationThreadLocalAccessor.KEY, parent)).collectList().block(Duration.ofSeconds(8))).isNotEmpty();
+                default -> assertThat((scenario == Scenario.CANCEL ? request.take(1) : request)
+                        .collectList().block(Duration.ofSeconds(8))).isNotEmpty();
             }
         } finally {
             parent.stop();
@@ -337,13 +505,13 @@ class SpringAiNativeObservationTest {
             var children = exporter.getFinishedSpanItems().stream()
                     .filter(span -> span.getTraceId().equals(traceId) && span.getParentSpanId().equals(parentId))
                     .toList();
-            if (!children.isEmpty()) {
-                assertThat(children).hasSize(1);
-                return children.get(0);
+            if (children.size() >= expected) {
+                assertThat(children).hasSize(expected);
+                return children;
             }
             java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
         }
-        throw new AssertionError("Native streaming span did not end under the request parent");
+        throw new AssertionError("Expected native streaming spans did not end under the request parent: " + scenario);
     }
 
     private static void verifyLangfuse(String host, String authorization, String traceId, String rootId, String mode,
@@ -378,13 +546,29 @@ class SpringAiNativeObservationTest {
                     assertThat(row.path("output").asText()).isEqualTo("[redacted] response");
                 }
             }
-            System.out.printf("Langfuse readback %s: generations=%d, input=%d, output=%d%n",
-                    mode, generations, input, output);
+            var evidence = json.createObjectNode().put("case", mode).put("traceId", traceId)
+                    .put("rootObservationId", rootId).put("observationCount", rows.size())
+                    .put("generations", generations).put("inputTokens", input).put("outputTokens", output);
+            var observations = evidence.putArray("observations");
+            for (JsonNode row : rows) {
+                var observation = observations.addObject().put("id", row.path("id").asText())
+                        .put("name", row.path("name").asText()).put("type", row.path("type").asText())
+                        .put("parentId", row.path("parentObservationId").asText(null))
+                        .put("inputMasking", maskingResult(row.path("input"), "[redacted] input"))
+                        .put("outputMasking", maskingResult(row.path("output"), "[redacted] response"));
+                observation.set("usage", row.path("usageDetails").isMissingNode()
+                        ? json.createObjectNode() : row.path("usageDetails"));
+            }
+            System.out.println("P0_EVIDENCE " + json.writeValueAsString(evidence));
             assertThat(generations).isEqualTo(expectedChildren);
             assertThat(input).isEqualTo(5 * expectedChildren);
             assertThat(output).isEqualTo(3 * expectedChildren);
             return;
         }
         throw new AssertionError("Expected observations were not ingested: " + mode);
+    }
+    private static String maskingResult(JsonNode value, String masked) {
+        return value.isMissingNode() || value.isNull() ? "absent"
+                : value.asText().equals(masked) ? "masked" : "unexpected";
     }
 }

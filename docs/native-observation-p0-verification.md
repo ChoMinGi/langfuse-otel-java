@@ -58,3 +58,31 @@ the same trace, rather than a second trace pipeline. No TTFT parity is claimed f
 Re-run the pinned fixture with `bash e2e/langfuse-docker/run.sh`. A second version was tested
 using the same fixture with web and worker image pins adjusted in a disposable copy, not in
 this branch. No remote push, merge, or Maven Central release was performed.
+
+## Follow-up checks
+
+`91d677c` is the first verified adapter baseline and remains in the branch history.
+The follow-up adds request-by-request evidence (see the JSONL snapshots; Docker is disposable,
+so the trace IDs are evidence, not permanent trace-view links). To reproduce, run the Docker
+script and retain the lines prefixed with `P0_EVIDENCE`. Each includes trace and parent
+observation IDs, generation and observation counts, provider usage, and the masking verdict,
+without saving raw input, output, or credentials.
+
+The extra lifecycle checks distinguish two HTTP attempts from one span per attempt:
+successful streaming, two subscriptions, retry after provider error, downstream timeout
+and explicit cancellation are covered. On an asynchronous retry, Spring AI expects the
+request Observation to be present in the Reactor context; the fixture makes that explicit
+using Micrometer's existing context key. User/session and input capture are compared across
+12 concurrent requests. The synthetic failure fixture covers both a throwing redactor and
+a throwing span exporter without changing the model response.
+
+The OTLP wire fixture decodes the entire protobuf request and checks resource, instrumentation
+scope, spans, events and status for unredacted synthetic markers. This does not cover a second
+agent/tracing exporter, or independent Spring AI application logs.
+
+Skipped in the regular reactor: the Docker read-back test needs its opt-in flag and is
+executed by the Docker fixture. Two LangChain4j streaming cancellation tests require
+`PartialResponseContext`, absent in the default LangChain4j 1.0.0 dependency; the 1.18.0
+matrix enables them. The opt-in native mode fails startup on a no-op/missing observation
+registry or explicit disabled tracing or GenAI observation configuration. It does not
+silently fall back to a second tracing pipeline, and existing decorator mode remains unchanged.

@@ -8,8 +8,24 @@ readonly script_dir
 repository_root="$(cd -- "${script_dir}/../.." && pwd)"
 readonly repository_root
 readonly compose_file="${script_dir}/compose.yaml"
-readonly expected_langfuse_revision="3a0e61cece00a8328a6e5684de4db55e100cb58a"
-readonly expected_langfuse_version="4.0.0-rc.2"
+case "${LANGFUSE_E2E_VERSION:-4.0.0-rc.2}" in
+    4.0.0-rc.2)
+        expected_langfuse_revision="3a0e61cece00a8328a6e5684de4db55e100cb58a"
+        expected_langfuse_version="4.0.0-rc.2"
+        unset LANGFUSE_E2E_WEB_IMAGE LANGFUSE_E2E_WORKER_IMAGE
+        ;;
+    4.97.0)
+        expected_langfuse_revision="730fc7eacaab1fb71f8f591c1b5ff67aca560a31"
+        expected_langfuse_version="4.97.0"
+        export LANGFUSE_E2E_WEB_IMAGE="docker.langfuse.com/langfuse/langfuse@sha256:ed03010e8828b168dea6d14bad61550053f6ed7f60cf5e8e6bed87346bb20e9e"
+        export LANGFUSE_E2E_WORKER_IMAGE="docker.langfuse.com/langfuse/langfuse-worker@sha256:4082c3b1e6af8b90c26cadf6315bab8d175fec28eb02b2240f86627a1eab968c"
+        ;;
+    *)
+        echo "Unsupported LANGFUSE_E2E_VERSION: choose 4.0.0-rc.2 or 4.97.0." >&2
+        exit 1
+        ;;
+esac
+readonly expected_langfuse_revision expected_langfuse_version
 
 for tool in docker curl jq openssl keytool java awk; do
     if ! command -v "${tool}" >/dev/null 2>&1; then

@@ -2,9 +2,12 @@ package io.github.chomingi.langfuse.otel.spring;
 
 import io.github.chomingi.langfuse.otel.LangfuseOtel;
 import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.handler.TracingObservationHandler;
 import io.micrometer.tracing.otel.bridge.OtelTracer;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,6 +22,18 @@ import java.util.List;
 class SpringAiNativeObservationConfiguration {
 
     @Bean
+    SmartInitializingSingleton verifyLangfuseNativeObservationRegistry(
+            ObjectProvider<ObservationRegistry> registries) {
+        return () -> {
+            ObservationRegistry registry = registries.getIfUnique();
+            if (registry == null || registry.isNoop()) {
+                throw new IllegalStateException("Native Spring AI instrumentation requires an active Boot "
+                        + "ObservationRegistry; use decorator mode to instrument without native observations");
+            }
+        };
+    }
+
+    @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
     TracingObservationHandler<Observation.Context> langfuseSpringAiObservationHandler(
             LangfuseOtel langfuseOtel, Tracer tracer, Environment environment) {
@@ -26,6 +41,14 @@ class SpringAiNativeObservationConfiguration {
                 || langfuseOtel.getOpenTelemetryOwnership() != LangfuseOtel.OpenTelemetryOwnership.EXTERNAL) {
             throw new IllegalStateException("Native Spring AI instrumentation requires the existing application "
                     + "OpenTelemetry SDK and Micrometer OTel tracing bridge");
+        }
+        for (String key : List.of("management.tracing.enabled",
+                "management.observations.enable.all", "management.observations.enable.gen_ai",
+                "management.observations.enable.gen_ai.client.operation")) {
+            if (!environment.getProperty(key, Boolean.class, true)) {
+                throw new IllegalStateException("Native Spring AI instrumentation requires " + key
+                        + " to be enabled; use decorator mode to instrument without native observations");
+            }
         }
         // These switches use separate framework handlers and can bypass the Langfuse capture policy.
         for (String key : List.of("spring.ai.chat.observations.log-prompt",

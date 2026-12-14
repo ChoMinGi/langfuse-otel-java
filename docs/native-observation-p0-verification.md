@@ -57,7 +57,27 @@ the same trace, rather than a second trace pipeline. No TTFT parity is claimed f
 
 Re-run the pinned fixture with `bash e2e/langfuse-docker/run.sh`. A second version was tested
 using the same fixture with web and worker image pins adjusted in a disposable copy, not in
-this branch. No remote push, merge, or Maven Central release was performed.
+this branch. The baseline was local-only. The P0 review branch is not a release.
+
+## Langfuse 4.97.0 release gate
+
+Reproduce with `LANGFUSE_E2E_VERSION=4.97.0 bash e2e/langfuse-docker/run.sh`.
+The fixture verifies web and worker digest labels, runs the legacy consumer tests, and
+repeats the native comparison through Observations API v2. It produced the same counts as
+the first comparison. The [4.97.0 JSONL evidence](native-observation-p0-evidence-4.97.0.jsonl)
+includes the trace IDs and each observation's ID, parent, usage, and masking result.
+The [separate authentication evidence](native-observation-p0-auth-4.97.0.json) records
+both successful exporter trace IDs, negative HTTP statuses and the mismatch routing outcome.
+
+- Valid Basic and Bearer both ingest. Incorrect Basic and Bearer secrets return **401**,
+  and the rejected trace has **zero** readable observations.
+- A valid project-bound Bearer key with a different project header returns **200** and
+  ingests into **the key's bound project**, not the ID supplied in the header. This
+  is deliberate in [Langfuse 4.97.0's project resolution](https://github.com/langfuse/langfuse/blob/730fc7eacaab1fb71f8f591c1b5ff67aca560a31/web/src/features/public-api/server/enforceAuth.ts#L234-L263).
+  The library does not guarantee server-side rejection on an ID mismatch and does not
+  fall back from Bearer to Basic. The boundary test uses a project-bound key and an
+  intentionally unknown project ID; it does not cover organization-bound keys.
+- No Langfuse Cloud account or real model provider was used. 4.97.0 is the requested release gate.
 
 ## Follow-up checks
 
@@ -86,3 +106,18 @@ executed by the Docker fixture. Two LangChain4j streaming cancellation tests req
 matrix enables them. The opt-in native mode fails startup on a no-op/missing observation
 registry or explicit disabled tracing or GenAI observation configuration. It does not
 silently fall back to a second tracing pipeline, and existing decorator mode remains unchanged.
+
+The auth Docker test is also gated behind an explicit fixture flag for 4.97.0; it is
+not counted as passed by local `mvn verify` alone.
+
+## Final local regression
+
+| Stack | Passed | Skipped |
+| --- | ---: | ---: |
+| Spring AI 1.0.9 / LangChain4j 1.0.0 | 380 | 4 |
+| Spring AI 1.1.8 / LangChain4j 1.18.0 | 382 | 2 |
+
+Both runs passed the existing coverage thresholds and japicmp source/binary compatibility
+against 0.2.3. The two skipped tests common to both rows are the separately exercised
+4.97.0 Docker tests. The two additional skips in the default row are the LangChain4j
+1.18 cancellation regressions; both ran in the second row.

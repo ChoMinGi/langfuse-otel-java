@@ -1,0 +1,13 @@
+{
+  "validBasicTraceId": "89de9760007b5a421d69f7387d9c8fb6",
+  "validBearerTraceId": "bbf1db9ea266f55c7618bd8d43931ac2",
+  "invalidBasicHttp": 401,
+  "invalidBearerHttp": 401,
+  "mismatchedProjectHttp": 200,
+  "mismatchTraceId": "70d3fcd323d66a786ebb187f23723a1b",
+  "mismatchObservationCountInKeyProject": 1,
+  "rejectedObservationCount": 0,
+  "langfuseVersion": "4.97.0",
+  "credentialScope": "project fixture",
+  "ingestionVersion": 4
+}

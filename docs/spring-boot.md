@@ -53,6 +53,17 @@ The library applies Langfuse context directly to spans it creates. It cannot add
 already-built external SDK. To copy the same metadata onto third-party spans, set the attributes
 yourself or install a span processor when building your SDK.
 
+### Standalone OTLP authentication
+
+Basic uses `langfuse.public-key` and `langfuse.secret-key` as before. Bearer requires
+`langfuse.project-id` and `langfuse.secret-key` instead. The two forms are mutually exclusive;
+the exporter sends `langfuse-project-id` only with Bearer and never falls back between forms.
+A wrong header is not proof of rejection. Langfuse 4.97.0 routes a project-bound key to
+the key's own project even when this header disagrees. Use a key scoped to the intended project;
+HTTP 200 does not confirm that the requested project ID was used.
+Keep HTTPS enabled except for the pre-existing explicit loopback-only development option.
+The external SDK remains responsible for its own authentication.
+
 ## Opt in to native Spring AI Observation tracing
 
 Use this mode when a Boot application already sends Spring AI Micrometer observations through its own
@@ -60,6 +71,8 @@ OpenTelemetry SDK. This is not an exporter. Keep Actuator observation auto-confi
 Micrometer OpenTelemetry bridge, and your existing OTLP pipeline enabled. Use the same application's
 OpenTelemetry SDK for Micrometer and the starter. Do not manually register a second tracing handler
 on the same registry. The existing Spring AI decorator remains the default; LangChain4j is unchanged.
+Explicitly disabled tracing or GenAI observations, or an inactive observation registry, fail startup
+with a configuration error in native mode. There is no silent fallback or second pipeline.
 
 ```yaml
 langfuse:

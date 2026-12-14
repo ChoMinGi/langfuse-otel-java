@@ -421,4 +421,15 @@ echo "Checking native Spring AI Observation with the application-owned OTLP expo
     -Djavax.net.ssl.trustStorePassword=changeit \
     test
 
+if [[ "${expected_langfuse_version}" == "4.97.0" ]]; then
+    echo "Checking Basic and Bearer authorization against Langfuse 4.97.0..."
+    ./mvnw -B -ntp -pl langfuse-otel-core -am \
+        -Dtest=LangfuseOtlpAuthenticationIT \
+        -Dsurefire.failIfNoSpecifiedTests=false \
+        -Dlangfuse.auth.e2e=true \
+        -Djavax.net.ssl.trustStore="${truststore}" \
+        -Djavax.net.ssl.trustStorePassword=changeit \
+        test
+fi
+
 echo "Langfuse Docker E2E passed for native Spring AI, legacy Spring AI and LangChain4j."

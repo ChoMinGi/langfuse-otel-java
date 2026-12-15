@@ -36,17 +36,10 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-To report an incident privately to the maintainer, use a private contact option
-listed on [Mingi Cho’s GitHub profile](https://github.com/ChoMinGi). Reports in
-English or Korean are welcome. Include a link to the content and a brief description
-if it is safe to do so. Please keep identifying details out of public issues and discussions.
-
-If you cannot contact the maintainer, the report concerns the maintainer, or you
-would prefer to contact GitHub directly, use [GitHub’s abuse reporting form](https://support.github.com/contact/report-abuse?category=report-abuse&report=other&report_type=unspecified).
-Reports sent there go to GitHub Support. For a vulnerability in the software, follow
-the [security policy](SECURITY.md).
-
-The maintainer will review reports received directly, promptly and fairly.
+Use [GitHub’s abuse reporting form](https://support.github.com/contact/report-abuse?category=report-abuse&report=other&report_type=unspecified)
+to report an incident privately to GitHub Support. If it is safe to do so, include
+a link to the content and a brief description of what happened. Keep identifying
+details out of public issues and discussions.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

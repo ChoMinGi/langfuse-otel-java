@@ -1,0 +1,81 @@
+title: "Java tracing for Langfuse"
+description: "Run a Java trace in Langfuse and connect Spring AI, LangChain4j or plain Java with OpenTelemetry."
+skip: Skip to the guide
+nav: Main navigation
+contents: On this page
+guide: Guide
+roadmap: Roadmap
+discuss: Discussions
+tag: OpenTelemetry for Java
+heading: "Trace Java AI calls"
+accent: "in Langfuse."
+intro: "Follow a request from a tool lookup to the model’s answer. Start with a working trace, then connect your own application."
+start: Run the example
+install: Add to your app
+demo: Sample trace
+inspect: Select a step
+input: Input
+output: Output
+evidence: Recorded observations
+show: Open the Langfuse screenshot
+first: Your first trace
+needs: "You’ll need Git, a JDK (11 or later), and a Langfuse project. The sample uses the published Java core and a fixed answer. It makes no model calls."
+getkeys: "In Langfuse, open <strong>Settings → API Keys</strong>. Choose your project’s region below and replace the key placeholders in your local terminal. Keep real keys out of issues and screenshots."
+region: Project host
+shell: Shell
+self: Self-hosted
+hosttip: "Self-hosted projects need an HTTPS origin without a path and the Observations API v2. Replace the example host with your own."
+regiontip: "Use the region where you created your project."
+copy: Copy
+copied: Copied
+select: Select and copy
+verify: Check the result
+verified: "The example waits up to 90 seconds for Langfuse to return all three observations. Open the printed link in the same project. The tool and generation should both sit under the chain."
+capture: "Only the demo opts in to capturing its fixed strings. The observation API and automatic instrumentation leave input and output capture off by default."
+samplejava: Read FirstTrace.java
+feedback: Share setup feedback
+choose: Choose an integration
+choosehint: "The starter traces supported Spring-managed model beans. Use the core to control individual observations. Either can use an existing OpenTelemetry SDK."
+starter: Spring Boot starter
+core: Java core
+external: Existing SDK
+springnotes: "For Spring Boot 3 on Java 17+, keep your Spring AI or LangChain4j provider dependency and add the starter. This example creates a dedicated exporter. Set the same three environment variables as in the first trace."
+springcheck: "Call an injected model bean through its Spring proxy. A chat call records a generation with model and token information when available. Wrapping that same call in a second generation can double-count it."
+springlink: Supported methods and capture settings
+webnote: Spring 6.2 web limitations
+corenotes: "For plain Java 11+, create one <code>LangfuseOtel</code> instance for your application and close it on shutdown. This snippet assumes your application provides <code>langfuse</code>, <code>model</code>, and <code>prompt</code>."
+corecheck: "The scope makes the observation current on this thread. Record failures explicitly. For work on another thread, pass the parent context and open a new scope there."
+corelink: Observation API and async examples
+client: Application code
+extnotes: "If your application already owns an OpenTelemetry SDK, configure it or its Collector to export to Langfuse. Your application is responsible for flushing and shutting down that SDK."
+extspring: In Spring, provide an <code>OpenTelemetry</code> bean and select external mode.
+extjava: "In plain Java, pass your configured SDK to the core builder."
+extlink: OTLP endpoint and authentication
+compat: Compatibility
+preview: "Production preview. These versions reflect the published line. Check the release notes before upgrading."
+component: Component
+versions: Tested versions
+scope: "Framework consumer tests cover chat in non-web applications. Check the full matrix for other operations, self-hosted deployments, and known limits."
+matrix: Full compatibility matrix
+releases: Release notes
+trouble: Troubleshooting
+javaissue: The example fails to compile
+javaanswer: "Check <code>java -version</code> and <code>./mvnw -version</code>. Both should use JDK 11 or later. Use JDK 17 or later for the starter."
+authissue: Langfuse returns 401 or 403
+authanswer: Use a public and secret key from the same project and check that the host matches its region. Re-run the command in the terminal where you set the variables.
+pathissue: The verification request returns 404
+pathanswer: "Set <code>LANGFUSE_HOST</code> to the HTTPS origin without <code>/api</code>. On self-hosted deployments, check that the server exposes the Observations API v2."
+timeoutissue: The trace is missing a step or times out
+timeoutanswer: "Search for the printed trace ID in the project. Check the exporter and ingestion worker logs. A successful flush alone does not confirm that the server stored the trace."
+doubleissue: One model call shows up twice
+doubleanswer: "Check whether a manual observation, a tracing agent, or framework instrumentation is already recording the same call. Keep one instrumentation path per model call."
+community: Get involved
+welcome: "What are you trying to trace? A question, a small documentation fix, or a note about a confusing step is welcome in English or Korean. Please leave out keys, private prompts, and customer data."
+ask: Ask a question
+firstpr: Find a first issue
+contribute: Contribution guide
+conduct: Code of conduct
+security: Security policy
+conversation: "How do you count tokens across Spring AI tool calls?"
+topic: Discussion
+back: Back to top

@@ -10,7 +10,7 @@ trace and see token counts when the provider reports them.
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.chomingi/langfuse-otel-core)](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[Quick start](#quick-start) &nbsp; [Spring Boot guide](docs/spring-boot.md) &nbsp; [Java API](OBSERVATION-API.md) &nbsp; [Discussions](https://github.com/ChoMinGi/langfuse-otel-java/discussions) &nbsp; [Contribute](#contributing) &nbsp; [한국어](README.ko.md)
+[Documentation](https://chomingi.github.io/langfuse-otel-java/) &nbsp; [Quick start](#quick-start) &nbsp; [Spring Boot guide](docs/spring-boot.md) &nbsp; [Java API](OBSERVATION-API.md) &nbsp; [Discussions](https://github.com/ChoMinGi/langfuse-otel-java/discussions) &nbsp; [Contribute](#contributing) &nbsp; [한국어](README.ko.md)
 
 | If you use | Start with |
 | --- | --- |
@@ -218,7 +218,9 @@ Please leave out keys, private prompts, and customer data.
 
 For a first PR, pick a [good first issue](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
 or browse [requests for help](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22).
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and tests. Please open an issue before starting a new feature.
+The [roadmap](ROADMAP.md) lists work in review and ways to help.
+Read the [contributing guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md).
+Please open an issue before starting a new feature.
 
 ## License
 

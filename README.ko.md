@@ -5,7 +5,7 @@
 Java 애플리케이션에서 한 요청이 어떤 도구와 모델을 거쳤는지 Langfuse에서 확인할 수 있어요.
 OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토큰 사용량도 함께 기록해요.
 
-[English](README.md) &nbsp; [첫 실행 예제](examples/first-trace/) &nbsp; [질문하기](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a) &nbsp; [첫 기여 찾기](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
+[English](README.md) &nbsp; [한국어 가이드](https://chomingi.github.io/langfuse-otel-java/ko.html) &nbsp; [첫 실행 예제](examples/first-trace/) &nbsp; [질문하기](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a) &nbsp; [첫 기여 찾기](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
 
 ## 어디서 시작하면 될까요?
 
@@ -35,6 +35,9 @@ OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토
 한국어로 편하게 [질문이나 아이디어](https://github.com/ChoMinGi/langfuse-otel-java/discussions)를 남겨 주세요.
 설치가 잘 됐는지, 어디서 막혔는지만 [설치 피드백](https://github.com/ChoMinGi/langfuse-otel-java/issues/new?template=first_trace_feedback.yml)에 적어 주셔도 도움이 돼요.
 공개 글에는 키나 실제 고객 데이터, 비공개 프롬프트를 포함하지 말아 주세요.
+
+[로드맵](ROADMAP.md)에서 검토 중인 기능과 도움이 필요한 작업을 확인할 수 있어요.
+참여하기 전에 [행동강령](CODE_OF_CONDUCT.md)을 읽어 주세요.
 
 직접 고쳐 보고 싶다면 [처음 참여하기 좋은 이슈](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)와
 [기여 가이드](CONTRIBUTING.md)를 살펴보세요. 새 기능을 만들 계획이라면 먼저 이슈에서 이야기해 주세요.

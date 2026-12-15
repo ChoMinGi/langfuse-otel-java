@@ -54,6 +54,17 @@ final class SpringAiNativeRagConfiguration {
                     return context instanceof ChatClientObservationContext
                             || context instanceof AdvisorObservationContext;
                 }
+
+                @Override
+                public void onStop(Observation.Context context) {
+                    // The conversation value also drives ChatMemory. Remove only its telemetry projection.
+                    if (context instanceof ChatClientObservationContext) {
+                        String key = "spring.ai.chat.client.conversation.id";
+                        context.removeHighCardinalityKeyValues(key);
+                        context.removeLowCardinalityKeyValues(key);
+                    }
+                    super.onStop(context);
+                }
             };
         }
     }

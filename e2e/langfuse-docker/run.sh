@@ -457,6 +457,19 @@ if [[ "${expected_langfuse_version}" == "4.97.0" ]]; then
         echo "Missing sanitized native RAG read-back evidence." >&2
         exit 1
     fi
+    echo "Checking native model telemetry and conversation metadata against Langfuse 4.97.0..."
+    ./mvnw -B -ntp \
+        -pl langfuse-otel-spring-boot-starter -am \
+        -Dtest=SpringAiNativeModelTelemetryTest#conversationMetadataIsVerifiedOnRealLangfuse \
+        -Dsurefire.failIfNoSpecifiedTests=false \
+        -Dlangfuse.rich.e2e=true \
+        -Djavax.net.ssl.trustStore="${truststore}" \
+        -Djavax.net.ssl.trustStorePassword=changeit \
+        test | tee "${work_dir}/native-rich-readback.log"
+    if ! grep -q '^P1_RICH_EVIDENCE ' "${work_dir}/native-rich-readback.log"; then
+        echo "Missing sanitized native model telemetry read-back evidence." >&2
+        exit 1
+    fi
 fi
 
 echo "Langfuse Docker E2E passed for native Spring AI, legacy Spring AI and LangChain4j."

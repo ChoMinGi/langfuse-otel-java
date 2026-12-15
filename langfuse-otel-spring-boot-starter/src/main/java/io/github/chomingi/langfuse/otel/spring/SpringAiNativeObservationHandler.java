@@ -142,9 +142,16 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
                 if (context.getError() == null) {
                     langfuse.recordOutput(span, tool.getToolCallResult());
                 }
-            } else if (context instanceof EmbeddingModelObservationContext embedding
-                    && langfuse.getContentCapturePolicy().isInputCaptureEnabled()) {
-                langfuse.recordInput(span, embedding.getRequest().getInstructions());
+            } else if (context instanceof EmbeddingModelObservationContext embedding) {
+                var response = embedding.getResponse();
+                var metadata = response == null ? null : response.getMetadata();
+                var usage = metadata == null ? null : metadata.getUsage();
+                if (usage == null || usage instanceof EmptyUsage) {
+                    omitUnavailableUsage(context);
+                }
+                if (langfuse.getContentCapturePolicy().isInputCaptureEnabled()) {
+                    langfuse.recordInput(span, embedding.getRequest().getInstructions());
+                }
             } else if (context instanceof ImageModelObservationContext image
                     && langfuse.getContentCapturePolicy().isInputCaptureEnabled()) {
                 langfuse.recordInput(span, image.getRequest().getInstructions().stream()
@@ -186,9 +193,7 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
 
     private static void recordUsage(Span span, Observation.Context context, Usage usage, boolean isolatedUsage) {
         if (usage == null || usage instanceof EmptyUsage) {
-            omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS, false);
-            omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_OUTPUT_TOKENS, false);
-            omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS, false);
+            omitUnavailableUsage(context);
             return;
         }
         var known = isolatedUsage ? SpringAiOpenAiUsage.tryEncode(usage) : null;
@@ -206,6 +211,12 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
         if (details != null) {
             span.setAttribute(LangfuseAttributes.OBSERVATION_USAGE_DETAILS, details);
         }
+    }
+
+    private static void omitUnavailableUsage(Observation.Context context) {
+        omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS, false);
+        omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_OUTPUT_TOKENS, false);
+        omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS, false);
     }
 
     private static void omitUnavailable(Observation.Context context, String key, boolean present) {

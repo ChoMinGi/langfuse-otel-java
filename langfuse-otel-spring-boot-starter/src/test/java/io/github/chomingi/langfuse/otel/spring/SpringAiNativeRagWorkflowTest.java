@@ -19,6 +19,9 @@ import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.ReadableSpan;
+import io.opentelemetry.sdk.trace.ReadWriteSpan;
+import io.opentelemetry.sdk.trace.SpanProcessor;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import org.junit.jupiter.api.Test;
@@ -56,9 +59,11 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -70,6 +75,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SpringAiNativeRagWorkflowTest {
+    // ChatClient, two Advisor observations, VectorStore, Embedding and ChatModel.
+    private static final int STREAM_SPAN_COUNT = 6;
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String TRANSFORMED = "private-fixture-transformed-query";
     private static final String QUERY = "private-fixture-query";
@@ -150,6 +157,7 @@ class SpringAiNativeRagWorkflowTest {
     @Test
     void searchKeepsTheNativeEmbeddingAndGenerationHierarchyInAStream() throws IOException {
         Proof proof = run(Mode.STREAM);
+        assertThat(proof.spans()).hasSize(STREAM_SPAN_COUNT);
         assertThat(proof.spans()).filteredOn(span -> span.getName().startsWith("chat ")).hasSize(1);
         assertThat(search(proof.spans()).getAttributes().get(COUNT)).isOne();
         assertThat(proof.wire()).doesNotContain(QUERY, FILTER, DOC, DOC_ID, DOC_METADATA);
@@ -388,7 +396,7 @@ class SpringAiNativeRagWorkflowTest {
 
     private static Proof run(Mode mode, boolean realLangfuse) throws IOException {
         boolean nativeMode = mode != Mode.OFFICIAL;
-        var wire = new ConcurrentLinkedQueue<String>();
+        var wire = new ConcurrentLinkedQueue<ExportTraceServiceRequest>();
         var embeddings = new AtomicInteger();
         var modelRequests = new AtomicInteger();
         var toolCalls = new AtomicInteger();
@@ -449,24 +457,29 @@ class SpringAiNativeRagWorkflowTest {
                     "usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}}""");
         });
         server.createContext("/otel-proof", request -> {
-            wire.add(ExportTraceServiceRequest.parseFrom(request.getRequestBody()).toString());
+            wire.add(ExportTraceServiceRequest.parseFrom(request.getRequestBody()));
             request.sendResponseHeaders(200, -1);
             request.close();
         });
         server.start();
         var exporter = InMemorySpanExporter.create();
-        var sdk = SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exporter));
+        var sdk = SdkTracerProvider.builder();
+        var streamCompletion = new StreamSpanCompletion();
         if (realLangfuse) {
             sdk.addSpanProcessor(BatchSpanProcessor.builder(OtlpHttpSpanExporter.builder()
                     .setEndpoint(dockerHost() + "/api/public/otel/v1/traces")
                     .addHeader("Authorization", dockerAuth())
                     .addHeader("x-langfuse-ingestion-version", "4").build()).build());
         }
-        try (var provider = sdk
-                .addSpanProcessor(BatchSpanProcessor.builder(OtlpHttpSpanExporter.builder()
-                                .setEndpoint("http://127.0.0.1:" + server.getAddress().getPort() + "/otel-proof").build())
-                        .setScheduleDelay(Duration.ofHours(1)).build())
-                .build()) {
+        // Queue wire export before exposing completion to a waiter that may immediately call forceFlush().
+        sdk.addSpanProcessor(BatchSpanProcessor.builder(OtlpHttpSpanExporter.builder()
+                        .setEndpoint("http://127.0.0.1:" + server.getAddress().getPort() + "/otel-proof").build())
+                .setScheduleDelay(Duration.ofHours(1)).build());
+        sdk.addSpanProcessor(SimpleSpanProcessor.create(exporter));
+        if (mode == Mode.STREAM) {
+            sdk.addSpanProcessor(streamCompletion);
+        }
+        try (var provider = sdk.build()) {
             OpenTelemetry otel = OpenTelemetrySdk.builder().setTracerProvider(provider).build();
             var tracer = new OtelTracer(otel.getTracer("micrometer"), new OtelCurrentTraceContext(), event -> {});
             var registry = ObservationRegistry.create();
@@ -532,6 +545,9 @@ class SpringAiNativeRagWorkflowTest {
                 assertThat(exporter.getFinishedSpanItems()).filteredOn(span -> "add".equals(attr(span,
                         "db.operation.name"))).isNotEmpty().allSatisfy(span -> assertThat(attr(span, TYPE)).isNull());
                 exporter.reset();
+                if (mode == Mode.STREAM) {
+                    streamCompletion.arm();
+                }
                 embeddings.set(0);
                 var builder = clientBuilder(model, registry);
                 if (mode == Mode.MODULAR || mode == Mode.MODULAR_FAILS) {
@@ -584,7 +600,7 @@ class SpringAiNativeRagWorkflowTest {
                     assertThat(modelRequests.get()).isOne();
                 } else {
                     String answer = mode == Mode.STREAM
-                            ? stream(prompt, registry)
+                            ? stream(prompt, registry, streamCompletion)
                             : prompt.call().content();
                     assertThat(answer).isEqualTo("eligible");
                     if (mode == Mode.TOOL) {
@@ -621,7 +637,15 @@ class SpringAiNativeRagWorkflowTest {
             }
             assertThat(provider.forceFlush().join(10, TimeUnit.SECONDS).isSuccess()).isTrue();
             assertThat(wire).isNotEmpty();
-            String payload = String.join("\n", wire);
+            if (mode == Mode.STREAM) {
+                var wireSpanIds = wire.stream().flatMap(batch -> batch.getResourceSpansList().stream())
+                        .flatMap(resource -> resource.getScopeSpansList().stream())
+                        .flatMap(scope -> scope.getSpansList().stream())
+                        .map(span -> HexFormat.of().formatHex(span.getSpanId().toByteArray())).toList();
+                assertThat(wireSpanIds).containsExactlyInAnyOrderElementsOf(spans.stream()
+                        .map(SpanData::getSpanId).toList());
+            }
+            String payload = wire.stream().map(Object::toString).collect(java.util.stream.Collectors.joining("\n"));
             assertThat(payload).doesNotContain("0.312345", "0.812345");
             return new Proof(spans, payload);
         } finally {
@@ -631,18 +655,69 @@ class SpringAiNativeRagWorkflowTest {
     }
 
     // Match an app that explicitly enables Spring Boot's automatic Reactor context propagation.
-    private static String stream(ChatClient.ChatClientRequestSpec request, ObservationRegistry registry) {
+    private static String stream(ChatClient.ChatClientRequestSpec request, ObservationRegistry registry,
+                                 StreamSpanCompletion spanCompletion) {
         var accessor = ObservationThreadLocalAccessor.getInstance();
         var previous = accessor.getObservationRegistry();
+        boolean propagationWasEnabled = Hooks.isAutomaticContextPropagationEnabled();
         accessor.setObservationRegistry(registry);
-        Hooks.enableAutomaticContextPropagation();
+        if (!propagationWasEnabled) {
+            Hooks.enableAutomaticContextPropagation();
+        }
         try {
             var fragments = request.stream().content().collectList().block(Duration.ofSeconds(10));
             assertThat(fragments).isNotNull();
+            // A Reactor terminal signal can release block() before Spring AI's upstream doFinally handlers.
+            spanCompletion.await();
             return String.join("", fragments);
         } finally {
-            Hooks.disableAutomaticContextPropagation();
+            if (!propagationWasEnabled) {
+                Hooks.disableAutomaticContextPropagation();
+            }
             accessor.setObservationRegistry(previous);
+        }
+    }
+
+    private static final class StreamSpanCompletion implements SpanProcessor {
+        private final CountDownLatch exported = new CountDownLatch(STREAM_SPAN_COUNT);
+        private volatile boolean armed;
+
+        void arm() {
+            armed = true;
+        }
+
+        void await() {
+            try {
+                assertThat(exported.await(10, TimeUnit.SECONDS))
+                        .as("all %s native workflow spans queued for OTLP and exported in memory; %s still missing",
+                                STREAM_SPAN_COUNT, exported.getCount())
+                        .isTrue();
+            } catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("Interrupted awaiting streamed workflow spans", failure);
+            }
+        }
+
+        @Override
+        public void onStart(io.opentelemetry.context.Context parentContext, ReadWriteSpan span) {
+            // This sentinel only tracks completion.
+        }
+
+        @Override
+        public boolean isStartRequired() {
+            return false;
+        }
+
+        @Override
+        public void onEnd(ReadableSpan span) {
+            if (armed) {
+                exported.countDown();
+            }
+        }
+
+        @Override
+        public boolean isEndRequired() {
+            return true;
         }
     }
 

@@ -159,6 +159,11 @@ starter's Langfuse metadata and opt-in redaction and capture policies to that si
 See the [reproducible trace comparison](docs/native-observation-p0-verification.md) and
 [configuration and logging boundaries](docs/spring-boot.md#opt-in-to-native-spring-ai-observation-tracing).
 
+**Tool calling limitation:** With Spring AI 1.0.9 or 1.1.8's internal tool execution loop,
+Spring AI can report cumulative usage on a later model observation. The native adapter
+avoids duplicate spans but does not correct those usage values. Summing them across
+model observations can overcount tokens ([synthetic reproduction: 34 reported vs. 26 actual](https://github.com/ChoMinGi/langfuse-otel-java/blob/71104b6f6b641d30fa77645faf9bff3f441693a6/docs/native-tool-usage-upstream-repro.md)).
+
 For the **standalone** exporter, Basic is still the default (public + secret key). To use
 Bearer instead (unreleased; not available in 0.2.3), pass `.projectId(projectId).secretKey(secretKey)` or set
 `langfuse.project-id` and `langfuse.secret-key`; omit the public key. External mode

@@ -25,3 +25,11 @@ Record initial failures separately, including HTTP status, failing phase and a t
 if needed. Compare successful equivalent work windows, not failed attempts or wall clock.
 Record wrapper origin bytes, dependency cache hits and newly retained bytes separately.
 A passing run does not establish that Central throttling has been eliminated.
+
+## Integration preflight
+
+The staged diff against P1-3 contains only four CI workflows, two composite actions,
+four CI helper/test scripts, and this note. The original workflow test commands,
+Langfuse version/ref inputs, and evidence extractors are retained. All six Wrapper
+fixture cases and three dependency-cache fixture cases passed locally. The branch-only
+Wrapper key namespace prevents an inherited default-branch archive from masking a cold start.

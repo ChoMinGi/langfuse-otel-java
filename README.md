@@ -144,7 +144,7 @@ the OTLP endpoint, and authentication headers.
 
 If Spring AI already emits Micrometer observations through your OpenTelemetry SDK, set
 `langfuse.otel-mode=external` and `langfuse.spring-ai.instrumentation=native`. Keep the Boot
-observation registry and Micrometer OTel bridge enabled. The default decorator remains unchanged.
+observation registry and Micrometer OTel bridge enabled. Decorator mode remains the default.
 
 The Langfuse 4.97.0 Docker comparison uses one synthetic model call (5 input and 3 output tokens):
 
@@ -162,6 +162,10 @@ See the [reproducible trace comparison](docs/native-observation-p0-verification.
 For application-managed Spring AI tool loops, the [native tool workflow guide](docs/native-tool-observability.md)
 shows how to correlate provider tool IDs without changing the trace hierarchy. Disable Spring AI's internal tool
 execution for this recipe so each model round reports its own usage rather than cumulative usage.
+
+The [rich model telemetry guide](docs/rich-model-telemetry.md) explains separate request and response
+models, tested usage breakdowns, and the opt-in native structured message format. Input and output
+capture remain off by default.
 
 For the **standalone** exporter, Basic is still the default (public + secret key). To use
 Bearer instead (unreleased; not available in 0.2.3), pass `.projectId(projectId).secretKey(secretKey)` or set

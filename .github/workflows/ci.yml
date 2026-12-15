@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     # Run the unchanged gates for stacked work before its base is merged.
-    branches: [main, feat/native-spring-ai-tool-observability, feat/native-spring-ai-rag-observability]
+    branches: [main, feat/native-spring-ai-tool-observability, feat/native-spring-ai-rag-observability, feat/rich-model-telemetry]
   pull_request:
     branches: [main]
 

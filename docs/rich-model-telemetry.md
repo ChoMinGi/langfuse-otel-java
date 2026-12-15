@@ -31,3 +31,33 @@ The typed Spring AI OpenAI bridge is used only when internal Tool execution is e
 For the measured response, supplied input 1,000 includes cache reads 400 and supplied output 500 includes reasoning 200. The same observation carries exclusive Langfuse buckets 600 / 400 / 300 / 200, total 1,500. Langfuse 4.97.0 read-back for both Spring AI versions asserted each field, not just total. The enclosing standard OTel counts are not changed for valid supplied values. Malformed details are omitted without subtraction, and known missing counts are not filled with the framework's normalized zero. No rates are configured on the synthetic model, so this does not establish pricing or billing accuracy. Streaming breakdowns and LangChain4j provider breakdowns have not been verified in these rows.
 
 See [sanitized two-version read-back](evidence/native-model-usage-langfuse-4.97.0.jsonl).
+
+## Capture and compatibility matrix
+
+`langfuse.spring-ai.structured-content=true` is optional and applies only in native mode. Existing input/output flags remain independent and default off. Without the new setting the old content representation is unchanged. The capture policy's redactor still sees one serialized input or output value after a bounded projection. The library validates the result after redaction and length limiting. If the payload cannot be encoded, is oversized or is no longer valid, it is omitted; raw content is never a fallback. Existing public record methods are unchanged. The new `recordValidatedContent` method gives adapters a post-policy validation gate without a JSON dependency in Core.
+
+| Path | Captured shape | Usage details | Finish reason |
+|---|---|---|---|
+| Spring AI native 1.0.9 / 1.1.8 | Existing text by default; opt-in ordered roles, text and safe media categories, exact tool ID with arguments/result as strings, per-choice ordinal | Typed OpenAI when isolated from internal Tool execution; base counts otherwise | Existing native attributes, plus the actual framework reason per structured choice |
+| Spring AI decorator | Existing role/content input and text output | Existing base counts; no provider breakdown claim | No new automatic field |
+| LangChain4j decorator 1.0.0 / 1.18.0 | Existing role/content input shape and text output; explicit known text only, no opaque object conversion | Typed OpenAI when provided; final SSE chunk verified in both versions | Framework enum when reported; failure/cancel are separate |
+| Compatibility limits | No binary/Base64, signed URL, file path, arbitrary provider metadata, or reasoning text in structured output. Spring AI media category only (no body or URI). | No estimated Cache Write or Audio tokens; provider-specific support is not implied. | Unknown/missing values are not synthesized. |
+
+Metadata boundary: a framework's custom observation convention, manually set session/user IDs, independent tracers or loggers do not necessarily pass through these controls. The default ChatClient convention's raw key is explicitly removed only in native mode. Provider OpenAI adapter dependencies are provided and optional; they do not install an application provider or alter Tool/Retry execution.
+
+### Boundaries confirmed during review
+
+- Both pinned Spring AI 1.x terminal streaming aggregators rebuild a scalar `DefaultUsage` and a single choice. The native streaming Observation cannot recover provider cache/reasoning details or multiple choices from that aggregate. No per-chunk interception or subtraction was introduced. The separate LangChain4j OpenAI SSE path does expose a typed final Usage chunk.
+- Native ChatClient conversation ID, model response ID and raw stop sequences are not forwarded by the managed handlers. The client still sees the original response ID, and the provider request still receives the application's stop sequences. Native finish reasons are restricted to known values (verbatim casing) and structured output retains the actual returned choice position; an unknown value is omitted, not renamed.
+- Explicit application context identifiers and custom attributes are application-owned; the telemetry integration does not turn data into anonymous IDs or inspect arbitrary metadata. Frameworks that swap in custom handlers/conventions or exporters must enforce policy on those independent paths.
+- The OpenAI Spring provider dependency is present only for its compile-time typed Usage record. Its WebFlux transitive dependency is excluded from that provided path because the starter neither requires nor provides the OpenAI HTTP stack. WebFlux remains a test-scoped dependency for the fixture. Applications own any WebFlux dependency they add directly or receive through their own provider. No license, scanner, coverage, or API criteria were relaxed.
+
+The Spring AI VectorStore convention can still emit configured collection/namespace names as infrastructure metadata. Use opaque deployment names rather than tenant or user identifiers in those fields. This is distinct from query/filter/content protection; no claim is made that arbitrary application-generated identifiers or external exporters are automatically anonymized.
+
+### Final local receiver comparison
+
+In the full Langfuse 4.97.0 Docker regression on December 15, both supported Spring AI versions passed the exact read-back of the original pipeline, the protected native pipeline, the rich usage fixture and opt-in structured content. Each turn still produced four spans and one generation. The test checks exact raw OTLP span IDs and read-back parent IDs, and parses the input and output exactly once to verify the stored structured representation. Response ID/stop markers do not appear in protected traces.
+
+Only the disposable Langfuse project defines synthetic prices. It charges $0.0012 regular input, $0.0004 cached input, $0.0024 regular output and $0.0008 reasoning. For 1,500 supplied tokens the stored total cost is $0.0048, not a cost on 2,100 tokens. This is a receiver calculation check with invented prices, not a provider invoice or a claim about every real price table. See [sanitized final proof](evidence/rich-model-telemetry-langfuse-4.97.0.jsonl).
+
+Java 17 full regressions passed with Spring AI 1.0.9 / LangChain4j 1.0.0 and Spring AI 1.1.8 / LangChain4j 1.18.0. The unchanged quality profile passed API compatibility, SpotBugs and license checks. Trivy 0.72.0 found zero high/critical vulnerabilities in the regenerated release SBOM. The WebFlux used by framework test fixtures is separate from this published graph. Tests did not use commercial APIs, customer data, production Langfuse or Langfuse Cloud.

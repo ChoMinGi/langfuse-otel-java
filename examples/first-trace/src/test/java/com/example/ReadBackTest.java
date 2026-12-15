@@ -33,6 +33,24 @@ class ReadBackTest {
         assertThrows(IllegalStateException.class, () -> ReadBack.validate(trace(), "trace-id", "other-run"));
     }
 
+    @Test void rejectsChildObservationFromAnotherTrace() {
+        ArrayNode rows = trace();
+        ((ObjectNode) rows.get(1)).put("traceId", "other-trace-id");
+        assertEquals("span-0", rows.get(1).path("parentObservationId").asText());
+        assertEquals("run-id", rows.get(1).path("metadata").path("run").asText());
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> ReadBack.validate(rows, "trace-id", "run-id"));
+        assertEquals("Incorrect trace ID.", error.getMessage());
+    }
+
+    @Test void rejectsUnexpectedGenerationModel() {
+        ArrayNode rows = trace();
+        ((ObjectNode) rows.get(2)).put("model", "gpt-4o");
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> ReadBack.validate(rows, "trace-id", "run-id"));
+        assertEquals("Unexpected model label.", error.getMessage());
+    }
+
     @Test void credentialsAreOnlySentToAnExplicitHttpsOrigin() {
         assertDoesNotThrow(() -> FirstTrace.validateHost("https://cloud.langfuse.com"));
         for (String invalid : new String[] {"http://localhost:3000", "https://user:pass@example.com",

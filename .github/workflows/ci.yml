@@ -50,7 +50,9 @@ jobs:
           scope: verify-jdk17
 
       - name: Verify Maven cache isolation and repair
-        run: python3 .github/scripts/test-maven-cache.py
+        run: |
+          python3 .github/scripts/test-maven-cache.py
+          python3 .github/scripts/test-maven-bootstrap.py
 
       - name: Clean verify
         run: ./mvnw -B -ntp clean verify

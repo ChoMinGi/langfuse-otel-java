@@ -16,7 +16,7 @@ runs:
       env:
         SCOPE: ${{ inputs.scope }}
         PHASE: ${{ inputs.phase }}
-        GRAPH: ${{ hashFiles('**/pom.xml', '.mvn/**', '.github/workflows/ci.yml', '.github/workflows/quality.yml', '.github/workflows/docker-e2e.yml', '.github/workflows/observation-e2e.yml', '.github/actions/maven-cache/action.yml', '.github/scripts/maven-cache.py', 'e2e/langfuse-docker/run.sh', 'experiments/core-preflight/docker/run.sh') }}
+        GRAPH: ${{ hashFiles('**/pom.xml', '.mvn/**', '.github/workflows/ci.yml', '.github/workflows/quality.yml', '.github/workflows/docker-e2e.yml', '.github/workflows/observation-e2e.yml', '.github/actions/maven-cache/action.yml', '.github/scripts/maven-cache.py', '.github/scripts/maven-bootstrap.py', 'e2e/langfuse-docker/run.sh', 'experiments/core-preflight/docker/run.sh') }}
       run: |
         set -euo pipefail
         [[ "$SCOPE" =~ ^[a-zA-Z0-9._-]+$ && "$GRAPH" =~ ^[a-f0-9]{64}$ ]]
@@ -42,6 +42,11 @@ runs:
         SCOPE: ${{ inputs.scope }}
         MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
       run: python3 .github/scripts/maven-cache.py "$PHASE" "$SCOPE" "$MATCHED"
+
+    - name: Bootstrap the pinned Maven Wrapper
+      if: inputs.phase == 'restore'
+      shell: bash
+      run: python3 .github/scripts/maven-bootstrap.py
 
     - name: Save if release artifacts changed
       if: inputs.phase == 'save' && steps.inventory.outputs.changed == 'true'

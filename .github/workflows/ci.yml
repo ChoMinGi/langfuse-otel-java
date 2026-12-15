@@ -14,22 +14,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  maven-distribution:
+    name: Prepare shared Maven Wrapper distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/maven-distribution
+        with:
+          prime: 'true'
+
   quality:
+    needs: [maven-distribution]
     name: quality and supply chain
     uses: ./.github/workflows/quality.yml
 
   observation-readback:
+    needs: [maven-distribution]
     name: observation read-back
     uses: ./.github/workflows/observation-e2e.yml
     with:
       checkout_ref: ${{ github.sha }}
 
   cache-validation-docker:
+    needs: [maven-distribution]
     name: Framework Docker E2E for cache validation
     if: github.event_name == 'pull_request' && github.head_ref == 'ci/maven-central-retry-backoff'
     uses: ./.github/workflows/docker-e2e.yml
 
   verify:
+    needs: [maven-distribution]
     name: verify (Java 17, package + Javadoc)
     runs-on: ubuntu-latest
     steps:
@@ -71,6 +87,7 @@ jobs:
           scope: verify-jdk17
 
   core:
+    needs: [maven-distribution]
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -105,6 +122,7 @@ jobs:
           scope: core-jdk${{ matrix.java }}
 
   starter:
+    needs: [maven-distribution]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

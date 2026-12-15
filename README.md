@@ -1,37 +1,35 @@
+<img align="right" src="docs/images/trace-mark.png" alt="" width="72" height="72">
+
 # langfuse-otel-java
 
-OpenTelemetry-based Langfuse tracing for Java, Spring AI, and LangChain4j.
+**Trace Java AI applications in Langfuse with OpenTelemetry.** Follow tool and model calls in one
+trace and see token counts when the provider reports them.
 
 [![CI](https://github.com/ChoMinGi/langfuse-otel-java/actions/workflows/ci.yml/badge.svg)](https://github.com/ChoMinGi/langfuse-otel-java/actions/workflows/ci.yml)
 [![Java Core 11%2B / Starter 17%2B](https://img.shields.io/badge/Java-core%2011%2B%20%7C%20starter%2017%2B-blue)](https://openjdk.org/)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.chomingi/langfuse-otel-core)](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Record a Java AI workflow as a trace in Langfuse, with tool and model calls as child observations.
-The core handles Langfuse attributes, parent context, and observation completion. The Spring Boot
-starter adds tracing to supported model beans.
+[Quick start](#quick-start) &nbsp; [Spring Boot guide](docs/spring-boot.md) &nbsp; [Java API](OBSERVATION-API.md) &nbsp; [Discussions](https://github.com/ChoMinGi/langfuse-otel-java/discussions) &nbsp; [Contribute](#contributing) &nbsp; [한국어](README.ko.md)
 
-Use the **core** when you call a provider directly or manage your own async work. Use the
-**starter** for Spring AI or LangChain4j applications. Both can share an existing OpenTelemetry SDK.
-Input and output capture is off by default in the observation API and automatic instrumentation.
+| If you use | Start with |
+| --- | --- |
+| Spring AI or LangChain4j in Spring Boot | [Spring Boot starter](#spring-boot-dedicated-exporter-quick-start) for automatic tracing of supported model beans |
+| A provider SDK or your own async code | [Java core](#standalone-no-spring) for explicit tool and model observations |
+| An existing OpenTelemetry SDK | [External mode](#existing-opentelemetry-sdk) with your own exporter |
 
-**Current release: 0.2.3.** The 0.2.x line is production preview, with Spring Boot 3 and Spring AI 1
-support. Check [compatibility](#compatibility) before adding the starter.
-
-[Quick start](#quick-start) · [Spring Boot guide](docs/spring-boot.md) · [Observation API](OBSERVATION-API.md) · [Migration](MIGRATION-0.2.md)
+[**0.2.3**](https://github.com/ChoMinGi/langfuse-otel-java/releases/tag/v0.2.3) is a production preview. The starter targets
+Spring Boot 3 and supports Spring AI 1 and LangChain4j. Check [compatibility](#compatibility) before installing.
+The observation API and automatic instrumentation leave input and output capture off by default.
 
 ## Quick start
 
 ### Your first trace (Java 11+, no model API key)
 
-You need Java 11+ and a Langfuse project. Get its public and secret keys from **Settings → API Keys**.
-This example downloads the published library from Maven Central and sends a fixed question and
-answer. It makes no model calls.
+The example sends a fixed question and answer to your Langfuse project. It downloads the
+published core from Maven Central and checks that Langfuse received the trace.
 
-![Java workflow with tool and generation children in Langfuse](docs/images/first-trace.png)
-
-*The example running against Langfuse 4.41.0.
-[Screenshot and recorded observations](docs/images/README.md).*
+Get your project keys from **Settings → API Keys** in Langfuse. Use the host for your project’s region.
 
 ```bash
 git clone https://github.com/ChoMinGi/langfuse-otel-java.git
@@ -55,6 +53,11 @@ Verified 3 observations: CHAIN -> TOOL + GENERATION
 Verified parent links, synthetic input/output, and shared metadata.
 Open: https://<your-host>/project/<your-project>/traces/<trace-id>
 ```
+
+![The java-first-trace parent in Langfuse with lookup-docs and answer-question as children](docs/images/first-trace.png)
+
+*The example running against Langfuse 4.41.0.
+[Screenshot and recorded observations](docs/images/README.md).*
 
 [FirstTrace.java](examples/first-trace/src/main/java/com/example/FirstTrace.java) contains the
 tracing code. It enables content capture for its fixed demo strings; choose a capture policy
@@ -85,6 +88,11 @@ langfuse:
   secret-key: ${LANGFUSE_SECRET_KEY}
   host: https://cloud.langfuse.com
 ```
+
+![With the Spring Boot starter configured, the same Spring AI chatModel.call invocation exports a chat span for smoke-model.](docs/images/spring-ai-tracing.gif)
+
+*Illustration based on the [Spring AI consumer test](consumer-tests/spring-boot-consumer/src/test/java/com/example/consumer/SpringBootConsumerStandaloneSmokeTest.java).
+The test uses a stub model and checks the exported span locally.*
 
 Calls through supported Spring-managed model proxies now produce observations with model details
 and usage when available. To include prompts and responses, enable
@@ -203,8 +211,14 @@ Boot 4 and Spring AI 2 are planned for a later starter line; see the [roadmap](R
 
 ## Contributing
 
-Bug reports and installation feedback are welcome. For development setup and checks, see
-[CONTRIBUTING.md](CONTRIBUTING.md).
+What are you trying to trace? [Ask a question](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a)
+or [share an idea](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/ideas) in English or Korean.
+A few words about what you expected or where you got stuck are enough.
+Please leave out keys, private prompts, and customer data.
+
+For a first PR, pick a [good first issue](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
+or browse [requests for help](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and tests. Please open an issue before starting a new feature.
 
 ## License
 

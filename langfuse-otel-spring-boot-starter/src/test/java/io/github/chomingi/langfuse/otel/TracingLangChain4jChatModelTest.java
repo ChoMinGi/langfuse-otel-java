@@ -25,6 +25,21 @@ class TracingLangChain4jChatModelTest {
     static final OpenTelemetryExtension otel = OpenTelemetryExtension.create();
 
     @Test
+    void doesNotSerializeSignedMediaInLegacyCapture() {
+        ChatModel proxy = proxy(new StubLangChain4jChatModel() {
+            @Override
+            public ChatResponse doChat(ChatRequest request) {
+                return ChatResponse.builder().aiMessage(dev.langchain4j.data.message.AiMessage.from("ok")).build();
+            }
+        });
+        var user = UserMessage.from(dev.langchain4j.data.message.TextContent.from("visible-text"),
+                dev.langchain4j.data.message.ImageContent.from("https://synthetic.invalid/photo?sig=hidden-signed-url"));
+        proxy.chat(ChatRequest.builder().messages(user).build());
+        var input = otel.getSpans().get(0).getAttributes().get(AttributeKey.stringKey("langfuse.observation.input"));
+        assertThat(input).contains("visible-text").doesNotContain("hidden-signed-url", "synthetic.invalid");
+    }
+
+    @Test
     void chatRequestCallsCaptureParametersAndResponse() {
         ChatModel proxy = proxy(new StubLangChain4jChatModel());
 

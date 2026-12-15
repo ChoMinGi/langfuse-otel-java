@@ -145,6 +145,14 @@
             <version>${spring-ai.version}</version>
             <scope>provided</scope>
             <optional>true</optional>
+            <!-- Only the typed Usage DTO is used at compile time. The application owns
+                 its provider HTTP stack; the separate test-scoped WebFlux supports fixtures. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework</groupId>
+                    <artifactId>spring-webflux</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>org.springframework.ai</groupId>
@@ -174,7 +182,8 @@
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-open-ai</artifactId>
             <version>${langchain4j.version}</version>
-            <scope>test</scope>
+            <scope>provided</scope>
+            <optional>true</optional>
         </dependency>
     </dependencies>
 </project>

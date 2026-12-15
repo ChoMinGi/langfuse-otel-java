@@ -1,9 +1,6 @@
 package io.github.chomingi.langfuse.otel.spring;
 
-import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
-import dev.langchain4j.data.message.SystemMessage;
-import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.ModelProvider;
 import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.chat.ChatModel;
@@ -136,33 +133,20 @@ public class TracingLangChain4jChatModel implements ChatModel {
             inputBuilder.append("{\"role\":\"")
                     .append(msg.type().name().toLowerCase())
                     .append("\",\"content\":\"")
-                    .append(JsonUtils.escapeJson(messageContent(msg)))
+                    .append(JsonUtils.escapeJson(LangChain4jTelemetry.safeText(msg)))
                     .append("\"}");
         }
         inputBuilder.append("]");
         return inputBuilder.toString();
     }
 
-    private String messageContent(ChatMessage message) {
-        if (message instanceof UserMessage) {
-            UserMessage userMessage = (UserMessage) message;
-            if (userMessage.hasSingleText()) {
-                return userMessage.singleText();
-            }
-        }
-        if (message instanceof SystemMessage) {
-            return ((SystemMessage) message).text();
-        }
-        if (message instanceof AiMessage) {
-            return ((AiMessage) message).text();
-        }
-        return String.valueOf(message);
-    }
+
 
     private void setResponseAttributes(LangfuseGeneration gen, ChatResponse response) {
         if (gen == null || response == null) return;
 
         ModelIdentitySupport.recordResponse(gen.getSpan(), response.modelName());
+        LangChain4jTelemetry.recordResponse(gen.getSpan(), response);
 
         TokenUsage usage = response.tokenUsage();
         if (usage != null) {

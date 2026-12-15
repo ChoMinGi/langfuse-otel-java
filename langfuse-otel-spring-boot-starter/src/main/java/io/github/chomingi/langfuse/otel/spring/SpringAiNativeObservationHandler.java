@@ -1,5 +1,6 @@
 package io.github.chomingi.langfuse.otel.spring;
 
+import io.github.chomingi.langfuse.otel.ContentCaptureType;
 import io.github.chomingi.langfuse.otel.LangfuseAttributes;
 import io.github.chomingi.langfuse.otel.LangfuseContext;
 import io.github.chomingi.langfuse.otel.LangfuseOtel;
@@ -29,6 +30,7 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
     private static final String[] RAW_CONTENT_KEYS = {
         "gen_ai.prompt", "gen_ai.completion", "gen_ai.input.messages", "gen_ai.output.messages",
         "gen_ai.system_instructions", "gen_ai.tool.call.arguments", "gen_ai.tool.call.result",
+        "gen_ai.request.stop_sequences", "gen_ai.response.id", "gen_ai.response.finish_reasons",
         "spring.ai.tool.call.arguments", "spring.ai.tool.call.result",
         "spring.ai.tool.definition.description", "spring.ai.tool.definition.schema",
         LangfuseAttributes.OBSERVATION_INPUT, LangfuseAttributes.OBSERVATION_OUTPUT,
@@ -37,10 +39,12 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
     };
 
     private final LangfuseOtel langfuse;
+    private final boolean structuredContent;
 
-    SpringAiNativeObservationHandler(Tracer tracer, LangfuseOtel langfuse) {
+    SpringAiNativeObservationHandler(Tracer tracer, LangfuseOtel langfuse, boolean structuredContent) {
         super(tracer);
         this.langfuse = langfuse;
+        this.structuredContent = structuredContent;
     }
 
     @Override
@@ -87,6 +91,13 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
                 } catch (RuntimeException ignored) {
                     // Keep legacy model telemetry if a provider supplies incomplete tool metadata.
                 }
+                if (response != null) {
+                    var reasons = response.getResults().stream().map(g -> g.getMetadata().getFinishReason())
+                            .filter(SpringAiStructuredMessages::knownFinishReason).toList();
+                    if (!reasons.isEmpty()) {
+                        span.setAttribute(AttributeKey.stringArrayKey("gen_ai.response.finish_reasons"), reasons);
+                    }
+                }
                 var metadata = response == null ? null : response.getMetadata();
                 if (metadata != null) {
                     String model = metadata.getModel();
@@ -98,14 +109,28 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
                     recordUsage(span, chat, metadata.getUsage(), isolatedUsage);
                 }
                 if (langfuse.getContentCapturePolicy().isInputCaptureEnabled()) {
-                    langfuse.recordInput(span, chat.getRequest().getContents());
+                    if (structuredContent) {
+                        String encoded = SpringAiStructuredMessages.input(chat.getRequest().getInstructions(),
+                                langfuse.getContentCapturePolicy().getMaxLength());
+                        langfuse.recordValidatedContent(span, ContentCaptureType.INPUT, encoded,
+                                SpringAiStructuredMessages::validInput);
+                    } else {
+                        langfuse.recordInput(span, chat.getRequest().getContents());
+                    }
                 }
                 if (context.getError() == null && response != null
                         && langfuse.getContentCapturePolicy().isOutputCaptureEnabled()) {
-                    List<String> contents = response.getResults().stream()
-                            .map(g -> g.getOutput().getText()).filter(t -> t != null).toList();
-                    if (!contents.isEmpty()) {
-                        langfuse.recordOutput(span, contents.size() == 1 ? contents.get(0) : contents);
+                    if (structuredContent) {
+                        String encoded = SpringAiStructuredMessages.output(response.getResults(),
+                                langfuse.getContentCapturePolicy().getMaxLength());
+                        langfuse.recordValidatedContent(span, ContentCaptureType.OUTPUT, encoded,
+                                SpringAiStructuredMessages::validOutput);
+                    } else {
+                        List<String> contents = response.getResults().stream()
+                                .map(g -> g.getOutput().getText()).filter(t -> t != null).toList();
+                        if (!contents.isEmpty()) {
+                            langfuse.recordOutput(span, contents.size() == 1 ? contents.get(0) : contents);
+                        }
                     }
                 }
             } else if (context instanceof ToolCallingObservationContext tool) {

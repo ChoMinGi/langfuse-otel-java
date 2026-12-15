@@ -3,6 +3,7 @@ package io.github.chomingi.langfuse.otel.spring;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.github.chomingi.langfuse.otel.ContentRedactor;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
@@ -72,7 +73,7 @@ class SpringAiNativeModelTelemetryTest {
     }
 
     @Test
-    void internalToolLoopDoesNotClaimPerCallOpenAiUsageDetails() throws IOException {
+    void whenInternalToolExecutionIsEnabledRichUsageIsNotClaimed() throws IOException {
         assertRichUsage(run(true, false, false), false);
     }
 
@@ -85,18 +86,61 @@ class SpringAiNativeModelTelemetryTest {
     }
 
     @Test
+    void structuredCaptureIsValidJsonAndDoesNotLeakOriginalMessages() throws IOException {
+        assertStructured(run(true, false, null, "masked"));
+    }
+
+    @Test
+    void invalidOrFailingRedactorOmitsStructuredMessages() throws IOException {
+        for (String redaction : List.of("malformed", "throws")) {
+            var proof = run(true, false, null, redaction);
+            assertThat(proof.spans()).filteredOn(span -> span.getName().startsWith("chat ")).hasSize(2)
+                    .allSatisfy(span -> {
+                        assertThat(value(span, "langfuse.observation.input")).isNull();
+                        assertThat(value(span, "langfuse.observation.output")).isNull();
+                    });
+            assertThat(proof.wire()).doesNotContain("fixture-first-turn", "fixture-reply");
+        }
+    }
+
+    private static void assertStructured(Proof proof) {
+        assertThat(proof.wire()).doesNotContain("fixture-first-turn", "fixture-reply", MEMORY_ID);
+        assertThat(proof.spans()).filteredOn(span -> span.getName().startsWith("chat ")).hasSize(2)
+                .allSatisfy(span -> {
+                    JsonNode input = JSON.readTree(value(span, "langfuse.observation.input"));
+                    JsonNode output = JSON.readTree(value(span, "langfuse.observation.output"));
+                    assertThat(input.isArray()).isTrue();
+                    assertThat(input.get(0).path("role").asText()).isEqualTo("system");
+                    assertThat(input.get(input.size() - 1).path("role").asText()).isEqualTo("user");
+                    assertThat(input.get(input.size() - 1).path("parts").get(0).path("text").asText())
+                            .startsWith("masked-");
+                    assertThat(output.isArray()).isTrue();
+                    assertThat(output.get(0).path("role").asText()).isEqualTo("assistant");
+                    assertThat(output.get(0).path("choice").asInt(-1)).isZero();
+                    assertThat(output.get(0).path("finish_reason").asText()).isEqualTo("STOP");
+                    assertThat(output.get(0).path("parts").get(0).path("text").asText()).isEqualTo("masked-reply");
+                });
+    }
+
+    @Test
     @EnabledIfSystemProperty(named = "langfuse.rich.e2e", matches = "true")
     void conversationMetadataIsVerifiedOnRealLangfuse() throws Exception {
+        createSyntheticModelPricing();
         verifyReadBack(run(false, true), false, false);
         verifyReadBack(run(true, true), true, false);
         verifyReadBack(run(true, true, true), true, true);
+        var structured = run(true, true, null, "masked");
+        assertStructured(structured);
+        verifyReadBack(structured, true, false);
     }
 
     private static void assertPrivacy(Proof proof, boolean protectedMode) {
         if (protectedMode) {
             assertThat(proof.wire().contains(MEMORY_ID)).as("raw ChatMemory key in OTLP").isFalse();
+            assertThat(proof.wire()).doesNotContain("unsafe-response-id@example.invalid", "private-stop-sequence");
         } else {
-            assertThat(proof.wire()).contains(ID_ATTRIBUTE, MEMORY_ID);
+            assertThat(proof.wire()).contains(ID_ATTRIBUTE, MEMORY_ID, "unsafe-response-id@example.invalid",
+                    "private-stop-sequence");
         }
     }
 
@@ -116,6 +160,9 @@ class SpringAiNativeModelTelemetryTest {
                 rows = JSON.readTree(response.body()).path("data");
                 if (rows.size() >= expected.size()) {
                     assertThat(response.body().contains(MEMORY_ID)).isEqualTo(!protectedMode);
+                    if (protectedMode) {
+                        assertThat(response.body()).doesNotContain("unsafe-response-id@example.invalid", "private-stop-sequence");
+                    }
                     break;
                 }
                 TimeUnit.SECONDS.sleep(1);
@@ -130,6 +177,15 @@ class SpringAiNativeModelTelemetryTest {
                 sawExactKey |= MEMORY_ID.equals(row.path("metadata").path("attributes." + ID_ATTRIBUTE).asText());
                 if (span.getName().startsWith("chat ")) {
                     assertThat(row.path("model").asText()).isEqualTo(REVISION);
+                    String expectedInput = value(span, "langfuse.observation.input");
+                    if (expectedInput != null) {
+                        // Observations API v2 returns I/O as raw JSON strings. One parse must yield an array.
+                        assertThat(JSON.readTree(row.path("input").asText())).isEqualTo(JSON.readTree(expectedInput));
+                        JsonNode output = JSON.readTree(row.path("output").asText());
+                        assertThat(output.isArray()).isTrue();
+                        assertThat(output.get(0).path("finish_reason").asText()).isEqualTo("STOP");
+                        assertThat(responseHasUnmaskedStructuredContent(rows)).isFalse();
+                    }
                     JsonNode usage = row.path("usageDetails");
                     assertThat(usage.path("total").asInt(-1)).isEqualTo(detailed ? 1500 : 8);
                     if (detailed) {
@@ -137,6 +193,12 @@ class SpringAiNativeModelTelemetryTest {
                         assertThat(usage.path("output").asInt(-1)).isEqualTo(300);
                         assertThat(usage.path("input_cached_tokens").asInt(-1)).isEqualTo(400);
                         assertThat(usage.path("output_reasoning_tokens").asInt(-1)).isEqualTo(200);
+                        JsonNode costs = row.path("costDetails");
+                        assertThat(costs.path("input").asDouble(-1)).isCloseTo(0.0012, org.assertj.core.data.Offset.offset(1e-9));
+                        assertThat(costs.path("output").asDouble(-1)).isCloseTo(0.0024, org.assertj.core.data.Offset.offset(1e-9));
+                        assertThat(costs.path("input_cached_tokens").asDouble(-1)).isCloseTo(0.0004, org.assertj.core.data.Offset.offset(1e-9));
+                        assertThat(costs.path("output_reasoning_tokens").asDouble(-1)).isCloseTo(0.0008, org.assertj.core.data.Offset.offset(1e-9));
+                        assertThat(row.path("totalCost").asDouble(-1)).isCloseTo(0.0048, org.assertj.core.data.Offset.offset(1e-9));
                     }
                 }
             }
@@ -148,19 +210,52 @@ class SpringAiNativeModelTelemetryTest {
         }
     }
 
+    private static void createSyntheticModelPricing() throws Exception {
+        var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+        var listing = HttpRequest.newBuilder(URI.create(dockerHost() + "/api/public/models?scope=PROJECT"))
+                .header("Authorization", dockerAuth()).timeout(Duration.ofSeconds(5)).build();
+        var listed = client.send(listing, HttpResponse.BodyHandlers.ofString());
+        assertThat(listed.statusCode()).isEqualTo(200);
+        for (JsonNode model : JSON.readTree(listed.body()).path("data")) {
+            if (REVISION.equals(model.path("modelName").asText())) {
+                return;
+            }
+        }
+        var request = HttpRequest.newBuilder(URI.create(dockerHost() + "/api/public/models"))
+                .header("Authorization", dockerAuth()).header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(5)).POST(HttpRequest.BodyPublishers.ofString("""
+                        {"modelName":"synthetic-model-revision","matchPattern":"^synthetic-model-revision$",
+                        "unit":"TOKENS","pricingTiers":[{"name":"Synthetic test prices","isDefault":true,
+                        "priority":0,"conditions":[],"prices":{"input":0.000002,"output":0.000008,
+                        "input_cached_tokens":0.000001,"output_reasoning_tokens":0.000004}}]}
+                        """)).build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as("create disposable pricing: %s", response.body()).isIn(200, 201);
+    }
+
+    private static boolean responseHasUnmaskedStructuredContent(JsonNode observations) {
+        String payload = observations.toString();
+        return payload.contains("fixture-first-turn") || payload.contains("fixture-reply");
+    }
+
     private static Proof run(boolean nativeMode, boolean realLangfuse) throws IOException {
         return run(nativeMode, realLangfuse, null);
     }
 
     // null keeps the original 8-token privacy fixture; true/false selects tool loop behavior in the rich fixture.
     private static Proof run(boolean nativeMode, boolean realLangfuse, Boolean isolatedUsage) throws IOException {
+        return run(nativeMode, realLangfuse, isolatedUsage, null);
+    }
+
+    private static Proof run(boolean nativeMode, boolean realLangfuse, Boolean isolatedUsage, String redaction)
+            throws IOException {
         var requests = new ConcurrentLinkedQueue<String>();
         var wire = new ConcurrentLinkedQueue<ExportTraceServiceRequest>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/chat/completions", exchange -> {
             requests.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             byte[] bytes = """
-                    {"id":"synthetic-response-id","object":"chat.completion","created":1,
+                    {"id":"unsafe-response-id@example.invalid","object":"chat.completion","created":1,
                     "model":"synthetic-model-revision","choices":[{"index":0,
                     "message":{"role":"assistant","content":"fixture-reply"},"finish_reason":"stop"}],
                     "usage":%s}
@@ -199,7 +294,7 @@ class SpringAiNativeModelTelemetryTest {
             var registry = ObservationRegistry.create();
             var model = OpenAiChatModel.builder()
                     .openAiApi(OpenAiApi.builder().baseUrl(endpoint).apiKey("synthetic-key").build())
-                    .defaultOptions(OpenAiChatOptions.builder().model(ALIAS)
+                    .defaultOptions(OpenAiChatOptions.builder().model(ALIAS).stop(List.of("private-stop-sequence"))
                             .internalToolExecutionEnabled(!Boolean.TRUE.equals(isolatedUsage)).build())
                     .observationRegistry(registry).build();
             var runner = new ApplicationContextRunner()
@@ -213,15 +308,25 @@ class SpringAiNativeModelTelemetryTest {
                                 SpringAiAutoConfiguration.class))
                         .withPropertyValues("langfuse.otel-mode=external", "langfuse.spring-ai.instrumentation=native");
             }
+            if (redaction != null) {
+                runner = runner.withPropertyValues("langfuse.spring-ai.structured-content=true",
+                                "langfuse.content.capture-input=true", "langfuse.content.capture-output=true")
+                        .withBean(ContentRedactor.class, () -> (type, value) -> switch (redaction) {
+                            case "throws" -> throw new IllegalStateException("synthetic redactor failure");
+                            case "malformed" -> value.replace("fixture-", "masked-") + "!invalid-json";
+                            default -> value.replace("fixture-", "masked-");
+                        });
+            }
             runner.run(context -> {
                 assertThat(context).hasNotFailed();
                 var memory = MessageWindowChatMemory.builder().build();
-                var chat = clientBuilder(model, registry)
+                var chat = clientBuilder(model, registry).defaultSystem("fixture-system")
                         .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build()).build();
                 for (String user : List.of("fixture-first-turn", "fixture-second-turn")) {
                     var reply = chat.prompt().user(user).advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, MEMORY_ID))
                             .call().chatResponse();
                     assertThat(reply.getMetadata().getModel()).isEqualTo(REVISION);
+                    assertThat(reply.getMetadata().getId()).isEqualTo("unsafe-response-id@example.invalid");
                     assertThat(reply.getResult().getOutput().getText()).isEqualTo("fixture-reply");
                 }
                 assertThat(memory.get(MEMORY_ID)).hasSize(4);

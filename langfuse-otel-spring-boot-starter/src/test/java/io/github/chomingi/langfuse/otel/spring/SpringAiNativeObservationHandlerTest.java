@@ -42,7 +42,7 @@ class SpringAiNativeObservationHandlerTest {
                     .redactor((type, text) -> text.contains("drop") ? null : "masked").maxLength(4).build();
             try (LangfuseOtel langfuse = LangfuseOtel.externalBuilder(sdk).contentCapturePolicy(policy).build()) {
                 ObservationRegistry registry = ObservationRegistry.create();
-                registry.observationConfig().observationHandler(new SpringAiNativeObservationHandler(tracer, langfuse));
+                registry.observationConfig().observationHandler(new SpringAiNativeObservationHandler(tracer, langfuse, false));
 
                 var tool = ToolCallingObservationContext.builder()
                         .toolDefinition(mock(ToolDefinition.class)).toolMetadata(mock(ToolMetadata.class))

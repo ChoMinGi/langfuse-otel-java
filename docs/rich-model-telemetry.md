@@ -19,3 +19,7 @@ The 4.97.0 acceptance test also reads the exact expanded metadata key, not just 
 ### Captured first read-back
 
 On 2026-12-15, the full 4.97.0 Docker script passed in the default framework version (Spring AI 1.0.9). The official pipeline stored the exact raw metadata key on two traces; the native pipeline did not store it on either trace. Four existing observations per turn, one chat generation, parent IDs, response model and 8 tokens per request matched. See [sanitized read-back rows](evidence/native-model-conversation-langfuse-4.97.0.jsonl). Spring AI 1.1.8 has the matching local OTLP proof; its Docker read-back is not represented by these rows.
+
+## Request and response model
+
+Synthetic decorator fixtures reproduced an overwritten request alias in five paths: Spring AI synchronous chat, streaming chat and embedding, and LangChain4j synchronous and streaming chat. Now the decorator keeps the requested model attribute unchanged. A nonblank response model populates both the standard response attribute and the explicit Langfuse model attribute. If it is missing, no response identity is fabricated and the receiver can fall back to the request model. Native Spring AI already emits the separate attributes in the tested workflow. No public Core API or framework invocation changed.

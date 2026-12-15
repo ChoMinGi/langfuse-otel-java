@@ -54,7 +54,7 @@ class TracingStreamingSpringAiChatModelTest {
         ChatModel proxy = proxy(new StubStreamingSpringAiChatModel());
 
         Prompt prompt = new Prompt("What is Langfuse?", ChatOptions.builder()
-                .model("gpt-4o-mini")
+                .model("requested-alias")
                 .temperature(0.3)
                 .maxTokens(128)
                 .topP(0.8)
@@ -68,7 +68,9 @@ class TracingStreamingSpringAiChatModelTest {
         assertThat(span.getAttributes().get(
                 AttributeKey.stringKey(LangfuseAttributes.OBSERVATION_TYPE))).isEqualTo("generation");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.system"))).isEqualTo("spring-ai");
-        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.request.model"))).isEqualTo("gpt-4o-mini");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.request.model"))).isEqualTo("requested-alias");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.response.model"))).isEqualTo("gpt-4o-mini");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.model.name"))).isEqualTo("gpt-4o-mini");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.input")))
                 .contains("\"role\":\"user\"").contains("What is Langfuse?");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.output")))

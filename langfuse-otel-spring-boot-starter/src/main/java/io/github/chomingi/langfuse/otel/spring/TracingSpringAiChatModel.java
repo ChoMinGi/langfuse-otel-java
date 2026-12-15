@@ -239,10 +239,7 @@ public class TracingSpringAiChatModel implements ChatModel {
 
         ChatResponseMetadata metadata = response.getMetadata();
         if (metadata != null) {
-            if (metadata.getModel() != null) {
-                gen.responseModel(metadata.getModel());
-                gen.model(metadata.getModel());
-            }
+            ModelIdentitySupport.recordResponse(gen.getSpan(), metadata.getModel());
 
             Usage usage = metadata.getUsage();
             if (usage != null) {
@@ -280,10 +277,7 @@ public class TracingSpringAiChatModel implements ChatModel {
         ChatResponseMetadata metadata = chunk.getMetadata();
         if (metadata == null) return;
 
-        if (metadata.getModel() != null) {
-            span.setAttribute(LangfuseAttributes.GEN_AI_RESPONSE_MODEL, metadata.getModel());
-            span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, metadata.getModel());
-        }
+        ModelIdentitySupport.recordResponse(span, metadata.getModel());
         Usage usage = metadata.getUsage();
         if (usage != null) {
             if (usage.getPromptTokens() != null && usage.getPromptTokens() > 0)

@@ -217,10 +217,7 @@ public class TracingSpringAiEmbeddingModel implements EmbeddingModel {
 
         EmbeddingResponseMetadata metadata = response.getMetadata();
         if (metadata != null) {
-            if (metadata.getModel() != null) {
-                span.setAttribute(LangfuseAttributes.GEN_AI_RESPONSE_MODEL, metadata.getModel());
-                span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, metadata.getModel());
-            }
+            ModelIdentitySupport.recordResponse(span, metadata.getModel());
             Usage usage = metadata.getUsage();
             if (usage != null) {
                 if (usage.getPromptTokens() != null)

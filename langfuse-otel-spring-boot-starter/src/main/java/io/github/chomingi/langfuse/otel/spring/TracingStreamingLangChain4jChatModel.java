@@ -698,10 +698,7 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
                                              BoundedTextAccumulator accumulated) {
         if (response == null) return;
 
-        if (response.modelName() != null) {
-            span.setAttribute(LangfuseAttributes.GEN_AI_RESPONSE_MODEL, response.modelName());
-            span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, response.modelName());
-        }
+        ModelIdentitySupport.recordResponse(span, response.modelName());
 
         TokenUsage usage = response.tokenUsage();
         if (usage != null) {
@@ -728,10 +725,7 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
     private void setSyncResponseAttributes(LangfuseGeneration gen, ChatResponse response) {
         if (gen == null || response == null) return;
 
-        if (response.modelName() != null) {
-            gen.responseModel(response.modelName());
-            gen.model(response.modelName());
-        }
+        ModelIdentitySupport.recordResponse(gen.getSpan(), response.modelName());
         TokenUsage usage = response.tokenUsage();
         if (usage != null) {
             if (usage.inputTokenCount() != null) gen.inputTokens(usage.inputTokenCount());

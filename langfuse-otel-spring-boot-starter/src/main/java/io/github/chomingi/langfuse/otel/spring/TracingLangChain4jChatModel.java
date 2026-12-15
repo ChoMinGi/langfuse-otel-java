@@ -162,10 +162,7 @@ public class TracingLangChain4jChatModel implements ChatModel {
     private void setResponseAttributes(LangfuseGeneration gen, ChatResponse response) {
         if (gen == null || response == null) return;
 
-        if (response.modelName() != null) {
-            gen.responseModel(response.modelName());
-            gen.model(response.modelName());
-        }
+        ModelIdentitySupport.recordResponse(gen.getSpan(), response.modelName());
 
         TokenUsage usage = response.tokenUsage();
         if (usage != null) {

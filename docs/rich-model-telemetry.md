@@ -23,3 +23,11 @@ On 2026-12-15, the full 4.97.0 Docker script passed in the default framework ver
 ## Request and response model
 
 Synthetic decorator fixtures reproduced an overwritten request alias in five paths: Spring AI synchronous chat, streaming chat and embedding, and LangChain4j synchronous and streaming chat. Now the decorator keeps the requested model attribute unchanged. A nonblank response model populates both the standard response attribute and the explicit Langfuse model attribute. If it is missing, no response identity is fabricated and the receiver can fall back to the request model. Native Spring AI already emits the separate attributes in the tested workflow. No public Core API or framework invocation changed.
+
+## OpenAI usage details
+
+The typed Spring AI OpenAI bridge is used only when internal Tool execution is explicitly disabled and the native response counts match the framework counts where both are supplied. The internal Tool loop can reuse a preceding response's Usage, so equal totals alone are insufficient to prove a current-call breakdown. Other cases keep existing aggregate behavior. The OpenAI module remains non-transitive and is not loaded for unsupported native Usage types.
+
+For the measured response, supplied input 1,000 includes cache reads 400 and supplied output 500 includes reasoning 200. The same observation carries exclusive Langfuse buckets 600 / 400 / 300 / 200, total 1,500. Langfuse 4.97.0 read-back for both Spring AI versions asserted each field, not just total. The enclosing standard OTel counts are not changed for valid supplied values. Malformed details are omitted without subtraction, and known missing counts are not filled with the framework's normalized zero. No rates are configured on the synthetic model, so this does not establish pricing or billing accuracy. Streaming breakdowns and LangChain4j provider breakdowns have not been verified in these rows.
+
+See [sanitized two-version read-back](evidence/native-model-usage-langfuse-4.97.0.jsonl).

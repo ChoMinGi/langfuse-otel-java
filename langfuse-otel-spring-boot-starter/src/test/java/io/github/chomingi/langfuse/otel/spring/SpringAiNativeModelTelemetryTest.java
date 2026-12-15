@@ -67,10 +67,29 @@ class SpringAiNativeModelTelemetryTest {
     }
 
     @Test
+    void nativeOpenAiUsageKeepsDetailBucketsExclusive() throws IOException {
+        assertRichUsage(run(true, false, true), true);
+    }
+
+    @Test
+    void internalToolLoopDoesNotClaimPerCallOpenAiUsageDetails() throws IOException {
+        assertRichUsage(run(true, false, false), false);
+    }
+
+    private static void assertRichUsage(Proof proof, boolean detailed) {
+        assertThat(proof.spans()).filteredOn(span -> span.getName().startsWith("chat ")).hasSize(2)
+                .allSatisfy(span -> assertThat(value(span, "langfuse.observation.usage_details"))
+                        .isEqualTo(detailed ? "{\"input\":600,\"output\":300,\"total\":1500,"
+                                + "\"input_cached_tokens\":400,\"output_reasoning_tokens\":200}"
+                                : "{\"input\":1000,\"output\":500,\"total\":1500}"));
+    }
+
+    @Test
     @EnabledIfSystemProperty(named = "langfuse.rich.e2e", matches = "true")
     void conversationMetadataIsVerifiedOnRealLangfuse() throws Exception {
-        verifyReadBack(run(false, true), false);
-        verifyReadBack(run(true, true), true);
+        verifyReadBack(run(false, true), false, false);
+        verifyReadBack(run(true, true), true, false);
+        verifyReadBack(run(true, true, true), true, true);
     }
 
     private static void assertPrivacy(Proof proof, boolean protectedMode) {
@@ -81,7 +100,7 @@ class SpringAiNativeModelTelemetryTest {
         }
     }
 
-    private static void verifyReadBack(Proof proof, boolean protectedMode) throws Exception {
+    private static void verifyReadBack(Proof proof, boolean protectedMode, boolean detailed) throws Exception {
         assertPrivacy(proof, protectedMode);
         var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
         for (String traceId : proof.spans().stream().map(SpanData::getTraceId).distinct().toList()) {
@@ -111,16 +130,30 @@ class SpringAiNativeModelTelemetryTest {
                 sawExactKey |= MEMORY_ID.equals(row.path("metadata").path("attributes." + ID_ATTRIBUTE).asText());
                 if (span.getName().startsWith("chat ")) {
                     assertThat(row.path("model").asText()).isEqualTo(REVISION);
-                    assertThat(row.path("usageDetails").path("total").asInt(-1)).isEqualTo(8);
+                    JsonNode usage = row.path("usageDetails");
+                    assertThat(usage.path("total").asInt(-1)).isEqualTo(detailed ? 1500 : 8);
+                    if (detailed) {
+                        assertThat(usage.path("input").asInt(-1)).isEqualTo(600);
+                        assertThat(usage.path("output").asInt(-1)).isEqualTo(300);
+                        assertThat(usage.path("input_cached_tokens").asInt(-1)).isEqualTo(400);
+                        assertThat(usage.path("output_reasoning_tokens").asInt(-1)).isEqualTo(200);
+                    }
                 }
             }
             assertThat(sawExactKey).isEqualTo(!protectedMode);
-            System.out.printf("P1_RICH_EVIDENCE mode=%s traceId=%s spans=%d rawConversationMetadata=%s%n",
-                    protectedMode ? "native" : "official", traceId, rows.size(), sawExactKey);
+
+            System.out.printf("P1_RICH_EVIDENCE mode=%s traceId=%s spans=%d rawConversationMetadata=%s chatTokens=%d%n",
+                    detailed ? "native-rich" : protectedMode ? "native" : "official",
+                    traceId, rows.size(), sawExactKey, detailed ? 1500 : 8);
         }
     }
 
     private static Proof run(boolean nativeMode, boolean realLangfuse) throws IOException {
+        return run(nativeMode, realLangfuse, null);
+    }
+
+    // null keeps the original 8-token privacy fixture; true/false selects tool loop behavior in the rich fixture.
+    private static Proof run(boolean nativeMode, boolean realLangfuse, Boolean isolatedUsage) throws IOException {
         var requests = new ConcurrentLinkedQueue<String>();
         var wire = new ConcurrentLinkedQueue<ExportTraceServiceRequest>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -130,8 +163,12 @@ class SpringAiNativeModelTelemetryTest {
                     {"id":"synthetic-response-id","object":"chat.completion","created":1,
                     "model":"synthetic-model-revision","choices":[{"index":0,
                     "message":{"role":"assistant","content":"fixture-reply"},"finish_reason":"stop"}],
-                    "usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}}
-                    """.getBytes(StandardCharsets.UTF_8);
+                    "usage":%s}
+                    """.formatted(isolatedUsage == null ? """
+                    {"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}""" : """
+                    {"prompt_tokens":1000,"completion_tokens":500,"total_tokens":1500,
+                    "prompt_tokens_details":{"cached_tokens":400},"completion_tokens_details":{"reasoning_tokens":200}}
+                    """).getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
             try (var out = exchange.getResponseBody()) {
@@ -162,7 +199,8 @@ class SpringAiNativeModelTelemetryTest {
             var registry = ObservationRegistry.create();
             var model = OpenAiChatModel.builder()
                     .openAiApi(OpenAiApi.builder().baseUrl(endpoint).apiKey("synthetic-key").build())
-                    .defaultOptions(OpenAiChatOptions.builder().model(ALIAS).build())
+                    .defaultOptions(OpenAiChatOptions.builder().model(ALIAS)
+                            .internalToolExecutionEnabled(!Boolean.TRUE.equals(isolatedUsage)).build())
                     .observationRegistry(registry).build();
             var runner = new ApplicationContextRunner()
                     .withConfiguration(AutoConfigurations.of(ObservationAutoConfiguration.class,

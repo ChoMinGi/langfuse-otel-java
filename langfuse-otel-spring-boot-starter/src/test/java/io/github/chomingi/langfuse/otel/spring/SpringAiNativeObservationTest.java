@@ -295,6 +295,9 @@ class SpringAiNativeObservationTest {
                         .withBean(ExceptionRedactor.class, () -> (type, value) -> "[redacted error]");
             }
             if (scenario == Scenario.BLOCK_UNSAFE_CONFIG) {
+                runner.withPropertyValues("spring.ai.vectorstore.observations.log-query-response=true")
+                        .run(context -> assertThat(context.getStartupFailure()).hasStackTraceContaining(
+                                "Disable spring.ai.vectorstore.observations.log-query-response in native mode"));
                 runner.withPropertyValues("spring.ai.chat.observations.log-prompt=true").run(context ->
                         assertThat(context.getStartupFailure()).hasRootCauseMessage(
                                 "Disable spring.ai.chat.observations.log-prompt in native mode; configure Langfuse capture policies instead"));

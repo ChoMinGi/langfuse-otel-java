@@ -58,6 +58,8 @@ jobs:
               | sed 's/^P0_AUTH_EVIDENCE //' > "$RUNNER_TEMP/langfuse-auth-evidence.jsonl"
             grep '^P1_TOOL_EVIDENCE ' "$RUNNER_TEMP/langfuse-docker-e2e.log" \
               | sed 's/^P1_TOOL_EVIDENCE //' > "$RUNNER_TEMP/langfuse-tool-evidence.jsonl"
+            grep '^P1_RAG_EVIDENCE ' "$RUNNER_TEMP/langfuse-docker-e2e.log" \
+              | sed 's/^P1_RAG_EVIDENCE //' > "$RUNNER_TEMP/langfuse-rag-evidence.jsonl"
           fi
 
       - name: Keep sanitized Docker comparison evidence

@@ -11,6 +11,7 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
@@ -19,6 +20,8 @@ import java.util.List;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "langfuse.spring-ai", name = "instrumentation", havingValue = "native")
+@Import({SpringAiNativeRagConfiguration.VectorStoreConfiguration.class,
+        SpringAiNativeRagConfiguration.ChatClientConfiguration.class})
 class SpringAiNativeObservationConfiguration {
 
     @Bean
@@ -58,7 +61,8 @@ class SpringAiNativeObservationConfiguration {
                 "spring.ai.chat.observations.log-completion", "spring.ai.chat.observations.include-error-logging",
                 "spring.ai.image.observations.log-prompt", "spring.ai.image.observations.include-prompt", "spring.ai.embedding.observations.log-input",
                 "spring.ai.tools.observations.include-content", "spring.ai.tools.observations.log-arguments",
-                "spring.ai.tools.observations.log-result")) {
+                "spring.ai.tools.observations.log-result",
+                "spring.ai.vectorstore.observations.log-query-response")) {
             if (environment.getProperty(key, Boolean.class, false)) {
                 throw new IllegalStateException("Disable " + key
                         + " in native mode; configure Langfuse capture policies instead");

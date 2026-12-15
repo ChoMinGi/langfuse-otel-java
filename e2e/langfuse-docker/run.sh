@@ -444,6 +444,19 @@ if [[ "${expected_langfuse_version}" == "4.97.0" ]]; then
         echo "Missing sanitized native Tool Calling read-back evidence." >&2
         exit 1
     fi
+    echo "Checking native Spring AI RAG against Langfuse 4.97.0..."
+    ./mvnw -B -ntp \
+        -pl langfuse-otel-spring-boot-starter -am \
+        -Dtest=SpringAiNativeRagWorkflowTest#ragWorkflowIsReadableOnRealLangfuse \
+        -Dsurefire.failIfNoSpecifiedTests=false \
+        -Dlangfuse.rag.e2e=true \
+        -Djavax.net.ssl.trustStore="${truststore}" \
+        -Djavax.net.ssl.trustStorePassword=changeit \
+        test | tee "${work_dir}/native-rag-readback.log"
+    if ! grep -q '^P1_RAG_EVIDENCE ' "${work_dir}/native-rag-readback.log"; then
+        echo "Missing sanitized native RAG read-back evidence." >&2
+        exit 1
+    fi
 fi
 
 echo "Langfuse Docker E2E passed for native Spring AI, legacy Spring AI and LangChain4j."

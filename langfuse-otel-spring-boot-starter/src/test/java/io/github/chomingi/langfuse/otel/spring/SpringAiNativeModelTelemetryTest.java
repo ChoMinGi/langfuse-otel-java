@@ -58,6 +58,27 @@ class SpringAiNativeModelTelemetryTest {
     private static final String REVISION = "synthetic-model-revision";
 
     @Test
+    void providerOmittingUsageDoesNotExportSyntheticZeros() throws IOException {
+        var proof = run(true, false, null, "omit-usage");
+        assertThat(proof.spans()).filteredOn(span -> span.getName().startsWith("chat ")).hasSize(2)
+                .allSatisfy(span -> assertThat(span.getAttributes().asMap().keySet().stream()
+                        .map(AttributeKey::getKey)).noneMatch(k -> k.startsWith("gen_ai.usage.")
+                        || k.equals("langfuse.observation.usage_details")));
+        assertThat(proof.wire()).doesNotContain("gen_ai.usage.", "langfuse.observation.usage_details");
+    }
+
+    @Test
+    void explicitSessionAndUserRemainUnchangedWhileChatMemoryKeyIsOmitted() throws IOException {
+        var proof = run(true, false, null, "explicit-identity");
+        assertPrivacy(proof, true);
+        assertThat(proof.spans()).filteredOn(span -> span.getName().startsWith("chat ")).hasSize(2)
+                .allSatisfy(span -> {
+                    assertThat(value(span, "session.id")).isEqualTo("opaque-fixture-session");
+                    assertThat(value(span, "user.id")).isEqualTo("opaque-fixture-user");
+                });
+    }
+
+    @Test
     void officialStarterRetainsTheRawConversationMetadata() throws IOException {
         assertPrivacy(run(false, false), false);
     }
@@ -132,6 +153,8 @@ class SpringAiNativeModelTelemetryTest {
         var structured = run(true, true, null, "masked");
         assertStructured(structured);
         verifyReadBack(structured, true, false);
+        verifyCandidateReadBack(run(true, true, null, "omit-usage"), true);
+        verifyCandidateReadBack(run(true, true, null, "explicit-identity"), false);
     }
 
     private static void assertPrivacy(Proof proof, boolean protectedMode) {
@@ -210,6 +233,40 @@ class SpringAiNativeModelTelemetryTest {
         }
     }
 
+    private static void verifyCandidateReadBack(Proof proof, boolean omitUsage) throws Exception {
+        assertPrivacy(proof, true);
+        var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+        for (var span : proof.spans().stream().filter(s -> s.getName().startsWith("chat ")).toList()) {
+            var request = HttpRequest.newBuilder(URI.create(dockerHost() + "/api/public/v2/observations?traceId="
+                            + span.getTraceId() + "&fields=core,basic,metadata,usage,model"))
+                    .header("Authorization", dockerAuth()).timeout(Duration.ofSeconds(5)).build();
+            JsonNode stored = null;
+            for (int attempt = 0; attempt < 30 && stored == null; attempt++) {
+                var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                assertThat(response.statusCode()).isEqualTo(200);
+                for (JsonNode row : JSON.readTree(response.body()).path("data")) {
+                    if (span.getSpanId().equals(row.path("id").asText())) {
+                        stored = row;
+                        break;
+                    }
+                }
+                if (stored == null) TimeUnit.SECONDS.sleep(1);
+            }
+            assertThat(stored).isNotNull();
+            assertThat(stored.toString()).doesNotContain(MEMORY_ID);
+            if (omitUsage) {
+                JsonNode usage = stored.path("usageDetails");
+                assertThat(usage.has("input") || usage.has("output") || usage.has("total")).isFalse();
+            } else {
+                assertThat(stored.path("sessionId").asText()).isEqualTo("opaque-fixture-session");
+                assertThat(stored.path("userId").asText()).isEqualTo("opaque-fixture-user");
+            }
+            System.out.printf("P1_REVIEW_EVIDENCE case=%s traceId=%s spanId=%s%n",
+                    omitUsage ? "usage-not-invented" : "explicit-identifiers-preserved",
+                    span.getTraceId(), span.getSpanId());
+        }
+    }
+
     private static void createSyntheticModelPricing() throws Exception {
         var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
         var listing = HttpRequest.newBuilder(URI.create(dockerHost() + "/api/public/models?scope=PROJECT"))
@@ -264,6 +321,11 @@ class SpringAiNativeModelTelemetryTest {
                     {"prompt_tokens":1000,"completion_tokens":500,"total_tokens":1500,
                     "prompt_tokens_details":{"cached_tokens":400},"completion_tokens_details":{"reasoning_tokens":200}}
                     """).getBytes(StandardCharsets.UTF_8);
+            if ("omit-usage".equals(redaction)) {
+                var without = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(bytes);
+                without.remove("usage");
+                bytes = JSON.writeValueAsBytes(without);
+            }
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
             try (var out = exchange.getResponseBody()) {
@@ -308,7 +370,7 @@ class SpringAiNativeModelTelemetryTest {
                                 SpringAiAutoConfiguration.class))
                         .withPropertyValues("langfuse.otel-mode=external", "langfuse.spring-ai.instrumentation=native");
             }
-            if (redaction != null) {
+            if (redaction != null && !"omit-usage".equals(redaction) && !"explicit-identity".equals(redaction)) {
                 runner = runner.withPropertyValues("langfuse.spring-ai.structured-content=true",
                                 "langfuse.content.capture-input=true", "langfuse.content.capture-output=true")
                         .withBean(ContentRedactor.class, () -> (type, value) -> switch (redaction) {
@@ -322,12 +384,18 @@ class SpringAiNativeModelTelemetryTest {
                 var memory = MessageWindowChatMemory.builder().build();
                 var chat = clientBuilder(model, registry).defaultSystem("fixture-system")
                         .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build()).build();
-                for (String user : List.of("fixture-first-turn", "fixture-second-turn")) {
-                    var reply = chat.prompt().user(user).advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, MEMORY_ID))
-                            .call().chatResponse();
-                    assertThat(reply.getMetadata().getModel()).isEqualTo(REVISION);
-                    assertThat(reply.getMetadata().getId()).isEqualTo("unsafe-response-id@example.invalid");
-                    assertThat(reply.getResult().getOutput().getText()).isEqualTo("fixture-reply");
+                try (var metadataScope = "explicit-identity".equals(redaction)
+                        ? io.github.chomingi.langfuse.otel.LangfuseContext.makeCurrent(
+                                io.github.chomingi.langfuse.otel.LangfuseTraceContext.builder()
+                                        .sessionId("opaque-fixture-session").userId("opaque-fixture-user").build())
+                        : io.opentelemetry.context.Scope.noop()) {
+                    for (String user : List.of("fixture-first-turn", "fixture-second-turn")) {
+                        var reply = chat.prompt().user(user).advisors(spec -> spec.param(ChatMemory.CONVERSATION_ID, MEMORY_ID))
+                                .call().chatResponse();
+                        assertThat(reply.getMetadata().getModel()).isEqualTo(REVISION);
+                        assertThat(reply.getMetadata().getId()).isEqualTo("unsafe-response-id@example.invalid");
+                        assertThat(reply.getResult().getOutput().getText()).isEqualTo("fixture-reply");
+                    }
                 }
                 assertThat(memory.get(MEMORY_ID)).hasSize(4);
             });

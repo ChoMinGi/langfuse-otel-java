@@ -208,7 +208,8 @@ public class TracingSpringAiChatModel implements ChatModel {
             options = delegate.getDefaultOptions();
         }
         if (options != null) {
-            if (options.getModel() != null) gen.model(options.getModel());
+            String model = requestModel(prompt, options);
+            if (model != null && !model.isBlank()) gen.model(model);
             if (options.getTemperature() != null) gen.temperature(options.getTemperature());
             if (options.getMaxTokens() != null) gen.maxTokens(options.getMaxTokens());
             if (options.getTopP() != null) gen.topP(options.getTopP());
@@ -262,7 +263,8 @@ public class TracingSpringAiChatModel implements ChatModel {
             options = delegate.getDefaultOptions();
         }
         if (options != null) {
-            if (options.getModel() != null) span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, options.getModel());
+            String model = requestModel(prompt, options);
+            if (model != null && !model.isBlank()) span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, model);
             if (options.getTemperature() != null) span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_TEMPERATURE, options.getTemperature());
             if (options.getMaxTokens() != null) span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MAX_TOKENS, (long) options.getMaxTokens());
             if (options.getTopP() != null) span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_TOP_P, options.getTopP());
@@ -270,6 +272,15 @@ public class TracingSpringAiChatModel implements ChatModel {
         if (capturePolicy.isInputCaptureEnabled()) {
             langfuseOtel.recordInput(span, toJsonMessages(prompt.getInstructions()));
         }
+    }
+
+    private String requestModel(Prompt prompt, ChatOptions options) {
+        String model = options.getModel();
+        if (model == null && prompt.getOptions() != null) {
+            ChatOptions defaults = delegate.getDefaultOptions();
+            return defaults == null ? null : defaults.getModel();
+        }
+        return model;
     }
 
     private void setStreamResponseAttributesOnSpan(Span span, ChatResponse chunk) {

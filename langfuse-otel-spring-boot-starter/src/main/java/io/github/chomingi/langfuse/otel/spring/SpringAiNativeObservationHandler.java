@@ -186,6 +186,9 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
 
     private static void recordUsage(Span span, Observation.Context context, Usage usage, boolean isolatedUsage) {
         if (usage == null || usage instanceof EmptyUsage) {
+            omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS, false);
+            omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_OUTPUT_TOKENS, false);
+            omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS, false);
             return;
         }
         var known = isolatedUsage ? SpringAiOpenAiUsage.tryEncode(usage) : null;

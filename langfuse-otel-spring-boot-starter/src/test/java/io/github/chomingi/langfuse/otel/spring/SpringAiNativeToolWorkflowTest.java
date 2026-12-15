@@ -149,6 +149,14 @@ class SpringAiNativeToolWorkflowTest {
                         "{\"input\":11,\"output\":7,\"total\":18}");
         assertThat(workflow.spansOfType("tool")).singleElement()
                 .satisfies(s -> assertThat(attr(s, "gen_ai.tool.call.id")).isEqualTo(ID));
+        assertThat(workflow.tools()).isOne();
+        var gens = workflow.spansOfType("generation");
+        var first = JSON.readTree(attr(gens.get(0), "langfuse.observation.output"));
+        assertThat(first.findValuesAsText("id")).containsExactly(ID);
+        assertThat(first.findValuesAsText("arguments")).containsExactly("{\"code\":\"[masked]-coupon\"}");
+        var next = JSON.readTree(attr(gens.get(1), "langfuse.observation.input"));
+        assertThat(next.findValuesAsText("id")).containsExactly(ID, ID);
+        assertThat(next.findValuesAsText("result")).singleElement().asString().contains("[masked]-eligible");
     }
 
     @Test
@@ -252,7 +260,7 @@ class SpringAiNativeToolWorkflowTest {
 
     private static Workflow run(boolean nativeMode, Variant variant) throws Exception {
         boolean internal = variant == Variant.INTERNAL;
-        boolean capture = List.of(Variant.CAPTURE, Variant.RECOVERED_FAILURE, Variant.REDACTOR_FAILURE,
+        boolean capture = List.of(Variant.SSE, Variant.CAPTURE, Variant.RECOVERED_FAILURE, Variant.REDACTOR_FAILURE,
                 Variant.DOCKER).contains(variant);
         boolean docker = variant == Variant.DOCKER;
         boolean wire = nativeMode && !internal;
@@ -389,7 +397,7 @@ class SpringAiNativeToolWorkflowTest {
                 runner = runner.withConfiguration(AutoConfigurations.of(LangfuseOtelCoreAutoConfiguration.class,
                             SpringAiAutoConfiguration.class))
                         .withPropertyValues("langfuse.otel-mode=external",
-                                "langfuse.spring-ai.instrumentation=native");
+                                "langfuse.spring-ai.instrumentation=native", "langfuse.spring-ai.structured-content=" + (variant == Variant.SSE));
             }
             if (capture) {
                 runner = runner.withPropertyValues("langfuse.content.capture-input=true",
@@ -518,11 +526,25 @@ class SpringAiNativeToolWorkflowTest {
         response.put("object", "chat.completion.chunk");
         choice.set("delta", message);
         choice.putNull("finish_reason");
+        String extra = "";
+        if (message.path("tool_calls").isArray() && !message.path("tool_calls").isEmpty()) {
+            var tool = (com.fasterxml.jackson.databind.node.ObjectNode) message.path("tool_calls").get(0);
+            var function = (com.fasterxml.jackson.databind.node.ObjectNode) tool.path("function");
+            String raw = function.path("arguments").asText();
+            int split = raw.length() / 2;
+            function.put("arguments", raw.substring(0, split));
+            String parentDelta = response.toString();
+            var tail = JSON.createObjectNode();
+            tail.putArray("tool_calls").addObject().put("index", 0)
+                    .putObject("function").put("arguments", raw.substring(split));
+            choice.set("delta", tail);
+            extra = "data: " + parentDelta + "\n\n";
+        }
         String first = response.toString();
         choice.set("delta", JSON.createObjectNode());
         choice.set("finish_reason", finish);
         response.set("usage", usage);
-        return "data: " + first + "\n\ndata: " + response + "\n\ndata: [DONE]\n\n";
+        return extra + "data: " + first + "\n\ndata: " + response + "\n\ndata: [DONE]\n\n";
     }
 
     private static void verifyReadBack(String host, String auth, Workflow workflow) throws Exception {

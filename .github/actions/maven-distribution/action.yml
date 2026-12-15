@@ -1,0 +1,29 @@
+name: Verified Maven Wrapper distribution
+description: Cache the pinned distribution archive independently of Maven dependencies
+inputs:
+  prime:
+    description: Prepare the archive without installing Maven
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Restore shared Maven Wrapper ZIP
+      id: wrapper-cache
+      uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      with:
+        path: ${{ runner.temp }}/langfuse-maven-wrapper/maven.zip
+        key: maven-wrapper-zip-v1-${{ github.ref == 'refs/heads/ci/validate-p1-3-cache' && 'p13-integration-' || '' }}${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
+
+    - name: Verify pinned Maven ZIP
+      shell: bash
+      env:
+        MODE: ${{ inputs.prime == 'true' && 'prime' || 'install' }}
+        CACHE_HIT: ${{ steps.wrapper-cache.outputs.cache-hit }}
+      run: python3 .github/scripts/maven-bootstrap.py "$MODE" "$CACHE_HIT"
+
+    - name: Save verified Maven Wrapper ZIP
+      if: steps.wrapper-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      with:
+        path: ${{ runner.temp }}/langfuse-maven-wrapper/maven.zip
+        key: ${{ steps.wrapper-cache.outputs.cache-primary-key }}

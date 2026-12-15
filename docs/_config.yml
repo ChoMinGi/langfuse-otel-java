@@ -1,0 +1,17 @@
+title: langfuse-otel-java
+description: OpenTelemetry tracing for Java, Spring AI, and LangChain4j.
+release: "0.2.3"
+project: https://github.com/ChoMinGi/langfuse-otel-java
+theme: null
+# The repository keeps the long-form Markdown guides and capture evidence.
+exclude:
+  - community-outreach.md
+  - spring-boot.md
+  - images/README.md
+  - images/first-trace.json
+  - images/spring-ai-tracing.gif
+  - images/langfuse-otel-java-preview.png
+  - native-observation-p0-verification.md
+  - native-tool-observability.md
+  - native-tool-usage-upstream-repro.md
+  - README.md

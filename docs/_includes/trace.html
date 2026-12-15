@@ -1,0 +1,33 @@
+<figure class="explorer">
+  <figcaption><strong>{{ t.demo }}</strong> <span class="hint" hidden>{{ t.inspect }}</span></figcaption>
+  <div class="steps" role="group" aria-label="{{ t.demo }}">
+    <button type="button" aria-pressed="true" aria-controls="snapshot-0" disabled>
+      <span class="glyph" aria-hidden="true"></span>
+      <span>java-first-trace</span><small>CHAIN</small>
+    </button>
+    <button type="button" aria-pressed="false" aria-controls="snapshot-1" disabled>
+      <span class="glyph" aria-hidden="true"></span>
+      <span>lookup-docs</span><small>TOOL</small>
+    </button>
+    <button type="button" aria-pressed="false" aria-controls="snapshot-2" disabled>
+      <span class="glyph" aria-hidden="true"></span>
+      <span>answer-question</span><small>GENERATION</small>
+    </button>
+  </div>
+  <div class="payload" aria-live="polite" aria-atomic="true">
+    <dl id="snapshot-0">
+      <dt>{{ t.input }}</dt><dd>How do I trace a Java application?</dd>
+      <dt>{{ t.output }}</dt><dd>Create a root observation, add child steps, and close each observation.</dd>
+    </dl>
+    <dl id="snapshot-1" hidden>
+      <dt>{{ t.input }}</dt><dd>langfuse-otel-java getting started</dd>
+      <dt>{{ t.output }}</dt><dd>Use langfuse-otel-core for explicit observations in Java 11+.</dd>
+    </dl>
+    <dl id="snapshot-2" hidden>
+      <dt>{{ t.input }}</dt><dd>How do I trace a Java application?
+Context: Use langfuse-otel-core for explicit observations in Java 11+.</dd>
+      <dt>{{ t.output }}</dt><dd>Create a root observation, add child steps, and close each observation.</dd>
+    </dl>
+  </div>
+  <a class="evidence" href="{{ site.project }}/blob/{{ ref }}/docs/images/first-trace.json">{{ t.evidence }} <span aria-hidden="true">↗</span></a>
+</figure>

@@ -2,6 +2,20 @@
 
 Bug reports, installation feedback, documentation fixes, and code contributions are welcome.
 
+## Where to start
+
+- Ask in [Q&A](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a) or
+  [suggest an idea](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/ideas). English and Korean are both welcome.
+- Try the [first trace](https://chomingi.github.io/langfuse-otel-java/#first-trace) and
+  [tell us how it went](https://github.com/ChoMinGi/langfuse-otel-java/issues/new?template=first_trace_feedback.yml).
+- Browse [good first issues](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
+  or the [roadmap](ROADMAP.md). If the scope is unclear, ask on the issue.
+- Follow our [code of conduct](CODE_OF_CONDUCT.md). Use the [security policy](SECURITY.md)
+  for private vulnerability reports.
+
+For a documentation-only change, preview the edited pages and check the links.
+For a change in behavior, add a focused test and run the applicable checks below.
+
 ## Development setup
 
 Use Java 17 or newer. The Maven Wrapper pins the Maven version used by CI, so a system Maven

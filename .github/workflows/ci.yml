@@ -106,8 +106,11 @@ jobs:
           cache: maven
 
       - name: Starter Unit Test
+        # Space out only Maven Central transport retries; never retry the test job.
+        # Maven 3.9.x / Resolver 1.9.x honors Retry-After when present.
         run: >-
           ./mvnw -B -ntp test
+          -Daether.connector.http.retryHandler.interval.central=10000
           -pl langfuse-otel-spring-boot-starter -am
           -Dspring-ai.version=${{ matrix.spring-ai-version }}
           -Dlangchain4j.version=${{ matrix.langchain4j-version }}

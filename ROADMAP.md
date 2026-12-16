@@ -12,6 +12,7 @@ The 0.2.x line remains production preview for Spring Boot 3 and Spring AI 1.
 | [RAG](https://github.com/ChoMinGi/langfuse-otel-java/pull/57) | Map verified search observations to `RETRIEVER` without a second search span. |
 | [Rich Model Telemetry](https://github.com/ChoMinGi/langfuse-otel-java/pull/58) | Distinguish request and response models, preserve verified token details, and opt in to structured native messages. |
 | [CI hardening](https://github.com/ChoMinGi/langfuse-otel-java/pull/60) | Verify and share the Maven distribution; isolate and reuse dependency caches without lowering test gates. |
+| [Cross-thread tracing example](examples/cross-thread-trace/) | Pass the parent context to a Java executor and verify the parent link on success and failure ([#64](https://github.com/ChoMinGi/langfuse-otel-java/pull/64)). |
 
 See the [changelog](CHANGELOG.md#024) and [0.2.4 readiness record](docs/verification/RELEASE-PREP-0.2.4.md).
 Spring AI 1.x's [internal tool-loop usage limitation](README.md#native-spring-ai-observation-opt-in)
@@ -35,7 +36,7 @@ for the current status. Questions in English or Korean are welcome.
 | First contributions | Examples that need help |
 | --- | --- |
 | [Add Gradle Kotlin DSL dependencies](https://github.com/ChoMinGi/langfuse-otel-java/issues/49) | [Trace a local Ollama chat call](https://github.com/ChoMinGi/langfuse-otel-java/issues/52) |
-| [Write a Korean first-trace walkthrough](https://github.com/ChoMinGi/langfuse-otel-java/issues/50) | [Preserve the parent across Java threads](https://github.com/ChoMinGi/langfuse-otel-java/issues/53) |
+| [Write a Korean first-trace walkthrough](https://github.com/ChoMinGi/langfuse-otel-java/issues/50) | |
 | [Test mismatched trace IDs and model names](https://github.com/ChoMinGi/langfuse-otel-java/issues/51) | |
 
 To suggest something else, [share a use case](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/ideas).

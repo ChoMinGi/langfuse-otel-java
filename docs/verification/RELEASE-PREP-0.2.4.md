@@ -13,7 +13,7 @@ The evidence below was collected on `0.2.4-SNAPSHOT`. The versioned 0.2.4 build 
 
 1. Review the [0.2.4 changelog](../../CHANGELOG.md#024) and follow [RELEASING.md](../../RELEASING.md) for the version bump and exact release-commit checks.
 2. Obtain a separate release decision before creating the signed tag. Pushing a version tag starts the release workflow and may upload a signed validation candidate to Central.
-3. Confirm the dated changelog heading matches the actual release date; refresh and reverify the candidate if the date changes. Keep the published-only first-trace and Pages version pins at 0.2.3 until both 0.2.4 artifacts are visible on Maven Central.
+3. Confirm the dated changelog heading matches the actual release date; refresh and reverify the candidate if the date changes. Keep `first-trace`, `cross-thread-trace` and the Pages installation instructions on 0.2.3 until both 0.2.4 artifacts are visible on Maven Central.
 4. Verify the validated deployment and publish only through the documented separate confirmation gate. No tag, signed bundle, Central upload, or publication is asserted by this readiness record.
 
 This is a snapshot baseline verification, not evidence that the final versioned or signed artifacts have been validated. P1-4 and P1-5 are outside this candidate.

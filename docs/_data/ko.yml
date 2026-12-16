@@ -1,0 +1,81 @@
+title: "Langfuse로 Java 요청 추적하기"
+description: "첫 트레이스를 실행하고 Spring AI, LangChain4j 또는 순수 Java 앱을 OpenTelemetry로 Langfuse에 연결하는 방법을 안내합니다."
+skip: 가이드 본문으로 이동
+nav: 주 메뉴
+contents: 이 페이지에서
+guide: 사용 가이드
+roadmap: 로드맵
+discuss: 토론
+tag: Java용 OpenTelemetry
+heading: "Java AI 호출을"
+accent: "한눈에 추적하기"
+intro: "도구가 자료를 찾고 모델이 답변을 만들기까지, 한 요청의 흐름을 Langfuse에서 확인해 보세요. 예제를 실행한 뒤 내 앱에도 연결할 수 있어요."
+start: 예제 실행하기
+install: 내 앱에 연결
+demo: 트레이스 예시
+inspect: 단계를 선택해 보세요
+input: 입력
+output: 출력
+evidence: 실제 수집 결과
+show: Langfuse 화면 보기
+first: 첫 트레이스 실행
+needs: "Git과 JDK 11 이상, Langfuse 프로젝트가 필요해요. 예제는 Maven Central에 배포된 Java 코어와 미리 정한 답변을 사용해요. 모델 API 키는 필요 없어요."
+getkeys: "Langfuse의 <strong>Settings → API Keys</strong>에서 프로젝트 키를 확인하세요. 아래에서 리전을 고른 뒤 로컬 터미널에서 키 예시를 실제 값으로 바꿔 실행하세요. 키가 이슈나 스크린샷에 노출되지 않도록 주의하세요."
+region: 프로젝트 위치
+shell: 셸
+self: 자체 호스팅
+hosttip: "자체 호스팅은 Observations API v2를 지원해야 해요. 예시 호스트를 경로가 없는 HTTPS 주소로 바꿔 주세요."
+regiontip: "프로젝트를 생성한 리전을 선택하세요."
+copy: 복사
+copied: 복사 완료
+select: 선택 후 복사
+verify: 수집 결과 확인
+verified: "예제는 Langfuse에서 세 단계가 모두 조회될 때까지 최대 90초간 기다려요. 출력된 링크를 같은 프로젝트에서 열고, 도구 호출과 답변 생성이 모두 부모 요청 아래에 있는지 확인하세요."
+capture: "예제에서만 미리 정한 입력과 출력을 기록하도록 설정했어요. Observation API와 자동 계측은 기본 설정에서 입력과 출력을 기록하지 않아요."
+samplejava: FirstTrace.java 보기
+feedback: 설치 경험 남기기
+choose: 연동 방식 선택
+choosehint: "Spring이 관리하는 모델 빈은 스타터로 자동 계측할 수 있어요. 개별 호출을 직접 기록하려면 코어를 사용하세요. 두 방식 모두 기존 OpenTelemetry SDK와 함께 쓸 수 있어요."
+starter: Spring Boot 스타터
+core: Java 코어
+external: 기존 SDK
+springnotes: "Java 17 이상과 Spring Boot 3 환경에서 사용 중인 Spring AI 또는 LangChain4j 제공자 의존성에 스타터를 추가하세요. 아래 설정은 전용 내보내기 모듈을 만들어요. 첫 예제에서 쓴 환경 변수 세 개를 그대로 설정하세요."
+springcheck: "주입받은 모델 빈을 Spring 프록시를 통해 호출하면 모델 정보와 제공자가 반환한 토큰 수가 기록돼요. 같은 호출을 별도 Generation으로 한 번 더 감싸면 중복 집계될 수 있어요."
+springlink: 지원 메서드와 수집 설정
+webnote: Spring 6.2 웹 환경 주의 사항
+corenotes: "Java 11 이상에서 <code>LangfuseOtel</code> 인스턴스를 앱 전체에서 재사용하고 종료 시 닫아 주세요. 아래 예제는 앱에 <code>langfuse</code>, <code>model</code>, <code>prompt</code>가 준비돼 있다고 가정해요."
+corecheck: "스코프는 현재 스레드에서 관측 대상을 지정해요. 실패는 직접 기록하세요. 다른 스레드에서 작업할 때는 부모 컨텍스트를 전달하고 그 스레드에서 새 스코프를 열어 주세요."
+corelink: Observation API와 비동기 예제
+client: 애플리케이션 코드
+extnotes: "이미 OpenTelemetry SDK를 사용한다면 SDK나 Collector에서 Langfuse로 전송하도록 설정하세요. SDK에 남은 데이터를 보내고 SDK를 종료하는 작업은 앱이 담당해요."
+extspring: "Spring에서는 <code>OpenTelemetry</code> 빈을 등록하고 외부 SDK 모드를 지정하세요."
+extjava: "순수 Java에서는 기존 SDK를 코어 빌더에 전달하세요."
+extlink: OTLP 주소와 인증 설정
+compat: 호환 버전
+preview: "현재 배포판은 프리뷰 단계예요. 아래는 테스트한 버전이에요. 업데이트 전에는 릴리스 노트도 확인하세요."
+component: 구성 요소
+versions: 테스트한 버전
+scope: "프레임워크 연동 테스트는 웹 서버가 없는 앱의 채팅 호출을 검증해요. 다른 기능과 자체 호스팅 환경, 알려진 제약은 전체 지원 범위를 확인하세요."
+matrix: 전체 지원 범위
+releases: 릴리스 노트
+trouble: 문제 해결
+javaissue: 예제가 컴파일되지 않아요
+javaanswer: "<code>java -version</code>과 <code>./mvnw -version</code>이 모두 JDK 11 이상을 가리키는지 확인하세요. 스타터에는 JDK 17 이상이 필요해요."
+authissue: Langfuse에서 401 또는 403을 반환해요
+authanswer: "같은 프로젝트의 공개 키와 비밀 키를 사용했는지, 호스트가 리전과 일치하는지 확인하세요. 환경 변수를 설정한 터미널에서 명령을 다시 실행하세요."
+pathissue: 수집 결과를 조회할 때 404가 나와요
+pathanswer: "<code>LANGFUSE_HOST</code>에는 <code>/api</code>를 제외한 HTTPS 주소를 넣으세요. 자체 호스팅이라면 서버가 Observations API v2를 지원하는지 확인하세요."
+timeoutissue: 일부 단계가 보이지 않거나 시간이 초과돼요
+timeoutanswer: "출력된 트레이스 ID를 프로젝트에서 검색하고, 전송 모듈과 수집 워커의 로그를 확인하세요. 전송이 끝나도 서버에 저장되기까지 시간이 걸릴 수 있어요."
+doubleissue: 모델을 한 번 호출했는데 두 번 기록돼요
+doubleanswer: "직접 기록한 관측값과 에이전트 또는 프레임워크의 자동 계측이 겹치는지 확인하세요. 같은 모델 호출은 한 경로에서만 기록하세요."
+community: 함께 만들기
+welcome: "어떤 호출을 추적하고 싶으신가요? 짧은 질문이나 작은 문서 수정도 환영해요. 한국어와 영어 모두 편하게 남겨 주세요. 키와 비공개 프롬프트, 고객 데이터는 제외해 주세요."
+ask: 질문 남기기
+firstpr: 첫 기여 찾기
+contribute: 기여 가이드
+conduct: 행동강령
+security: 보안 정책
+conversation: "Spring AI가 도구를 호출할 때 토큰을 어떻게 합산하고 계신가요?"
+topic: 기술 토론
+back: 맨 위로

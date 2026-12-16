@@ -1,9 +1,6 @@
 package io.github.chomingi.langfuse.otel.spring;
 
-import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
-import dev.langchain4j.data.message.SystemMessage;
-import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.ModelProvider;
 import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.chat.ChatModel;
@@ -698,10 +695,8 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
                                              BoundedTextAccumulator accumulated) {
         if (response == null) return;
 
-        if (response.modelName() != null) {
-            span.setAttribute(LangfuseAttributes.GEN_AI_RESPONSE_MODEL, response.modelName());
-            span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, response.modelName());
-        }
+        ModelIdentitySupport.recordResponse(span, response.modelName());
+        LangChain4jTelemetry.recordResponse(span, response);
 
         TokenUsage usage = response.tokenUsage();
         if (usage != null) {
@@ -728,10 +723,8 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
     private void setSyncResponseAttributes(LangfuseGeneration gen, ChatResponse response) {
         if (gen == null || response == null) return;
 
-        if (response.modelName() != null) {
-            gen.responseModel(response.modelName());
-            gen.model(response.modelName());
-        }
+        ModelIdentitySupport.recordResponse(gen.getSpan(), response.modelName());
+        LangChain4jTelemetry.recordResponse(gen.getSpan(), response);
         TokenUsage usage = response.tokenUsage();
         if (usage != null) {
             if (usage.inputTokenCount() != null) gen.inputTokens(usage.inputTokenCount());
@@ -751,27 +744,13 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
             inputBuilder.append("{\"role\":\"")
                     .append(msg.type().name().toLowerCase())
                     .append("\",\"content\":\"")
-                    .append(JsonUtils.escapeJson(messageContent(msg)))
+                    .append(JsonUtils.escapeJson(LangChain4jTelemetry.safeText(msg)))
                     .append("\"}");
         }
         inputBuilder.append("]");
         return inputBuilder.toString();
     }
 
-    private String messageContent(ChatMessage message) {
-        if (message instanceof UserMessage) {
-            UserMessage userMessage = (UserMessage) message;
-            if (userMessage.hasSingleText()) {
-                return userMessage.singleText();
-            }
-        }
-        if (message instanceof SystemMessage) {
-            return ((SystemMessage) message).text();
-        }
-        if (message instanceof AiMessage) {
-            return ((AiMessage) message).text();
-        }
-        return String.valueOf(message);
-    }
+
 
 }

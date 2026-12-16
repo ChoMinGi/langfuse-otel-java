@@ -121,13 +121,14 @@ public class LangfuseOtelCoreAutoConfiguration {
         LangfuseOtel.Builder builder;
         if (useExternal) {
             log.warn("Using the application OpenTelemetry bean. The starter will not create a Langfuse exporter, "
-                    + "and standalone public-key, secret-key, host, and service settings are not applied. "
+                    + "and standalone public-key, secret-key, project-id, host, and service settings are not applied. "
                     + "Ensure the application pipeline exports OTLP traces to Langfuse, or set "
                     + "langfuse.otel-mode=standalone.");
             builder = LangfuseOtel.externalBuilder(externalOpenTelemetry);
         } else {
             builder = LangfuseOtel.builder()
                     .publicKey(properties.getPublicKey())
+                    .projectId(properties.getProjectId())
                     .secretKey(properties.getSecretKey())
                     .host(properties.getHost())
                     .serviceName(properties.getServiceName())

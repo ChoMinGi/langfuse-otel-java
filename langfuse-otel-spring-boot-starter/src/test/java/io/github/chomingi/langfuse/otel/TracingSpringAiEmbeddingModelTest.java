@@ -32,7 +32,7 @@ class TracingSpringAiEmbeddingModelTest {
 
         EmbeddingRequest request = new EmbeddingRequest(
                 List.of("What is Langfuse?"),
-                new StubEmbeddingOptions("text-embedding-3-small"));
+                new StubEmbeddingOptions("requested-alias"));
 
         EmbeddingResponse response = proxy.call(request);
 
@@ -44,7 +44,9 @@ class TracingSpringAiEmbeddingModelTest {
                 AttributeKey.stringKey(LangfuseAttributes.OBSERVATION_TYPE))).isEqualTo("embedding");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.operation.name"))).isEqualTo("embeddings");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.system"))).isEqualTo("spring-ai");
-        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.request.model"))).isEqualTo("text-embedding-3-small");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.request.model"))).isEqualTo("requested-alias");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.response.model"))).isEqualTo("text-embedding-3-small");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.model.name"))).isEqualTo("text-embedding-3-small");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.input"))).isEqualTo("What is Langfuse?");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.output"))).isEqualTo("1 embedding(s)");
         assertThat(span.getAttributes().get(AttributeKey.longKey("gen_ai.usage.input_tokens"))).isEqualTo(5L);

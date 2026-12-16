@@ -1,0 +1,8 @@
+{"case": "usage-not-invented", "traceId": "5efcab56c3e6ea755776c2f4e0a726ef", "spanId": "f9b40179c5a1ba7b", "springAi": "1.0.9", "langfuse": "4.97.0", "rawConversationMetadata": false}
+{"case": "usage-not-invented", "traceId": "8b14c0eaec153a360110cb79bfb26b66", "spanId": "9679c1ed8d45b1ca", "springAi": "1.0.9", "langfuse": "4.97.0", "rawConversationMetadata": false}
+{"case": "explicit-identifiers-preserved", "traceId": "e92c38056ac4db53acd47df38b26b310", "spanId": "89c9a21bcb14c8ab", "springAi": "1.0.9", "langfuse": "4.97.0", "rawConversationMetadata": false}
+{"case": "explicit-identifiers-preserved", "traceId": "5475d4d152454944722a568e2c2cda69", "spanId": "a14db92f2184b246", "springAi": "1.0.9", "langfuse": "4.97.0", "rawConversationMetadata": false}
+{"case": "usage-not-invented", "traceId": "df5b1fc58a3c75f8d0ba99a1d73e2812", "spanId": "cd0f9df208958cdd", "springAi": "1.1.8", "langfuse": "4.97.0", "rawConversationMetadata": false}
+{"case": "usage-not-invented", "traceId": "adee6f069b7e6c5bed40d176f3603e9e", "spanId": "030f7969256ddbc4", "springAi": "1.1.8", "langfuse": "4.97.0", "rawConversationMetadata": false}
+{"case": "explicit-identifiers-preserved", "traceId": "81f8b22c9bb14fa9a2ffd0cdb5a1142c", "spanId": "c643ee17cca54252", "springAi": "1.1.8", "langfuse": "4.97.0", "rawConversationMetadata": false}
+{"case": "explicit-identifiers-preserved", "traceId": "c4d4c30365841a26d3d3d9659d70f3ae", "spanId": "c4e22f5ba18646b8", "springAi": "1.1.8", "langfuse": "4.97.0", "rawConversationMetadata": false}

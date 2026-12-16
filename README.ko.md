@@ -12,12 +12,14 @@ OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토
 | 사용 환경 | 시작하는 방법 |
 | --- | --- |
 | Spring Boot에서 Spring AI나 LangChain4j 사용 | [스타터를 추가](README.md#spring-boot-dedicated-exporter-quick-start)하면 지원하는 모델 빈의 호출이 자동으로 기록돼요. |
-| 모델 API를 직접 호출하거나 비동기로 처리 | [Java 코어](OBSERVATION-API.md)로 각 호출의 시작과 종료를 지정하고 부모 요청에 연결할 수 있어요. |
+| 모델 API를 직접 호출하거나 비동기로 처리 | [Java 코어](docs/OBSERVATION-API.md)로 각 호출의 시작과 종료를 지정하고 부모 요청에 연결할 수 있어요. |
 | 이미 OpenTelemetry SDK를 사용 중인 서비스 | [외부 SDK 설정](docs/spring-boot.md#choose-the-opentelemetry-sdk)으로 기존 SDK를 재사용할 수 있어요. SDK나 Collector에서 Langfuse로 전송하도록 설정해 주세요. |
 
 코어는 Java 11 이상, 스타터는 Java 17 이상에서 사용할 수 있어요.
 현재 [0.2.3 버전](https://github.com/ChoMinGi/langfuse-otel-java/releases/tag/v0.2.3)은 프리뷰 단계예요.
 스타터를 적용하기 전에 [지원 버전](README.md#compatibility)과 [제약 사항](README.md#production-preview-limitations)을 확인해 주세요.
+
+`main`의 **미출시 `0.2.4-SNAPSHOT`**에는 Spring AI 네이티브 계측, 도구 호출·RAG 추적, 모델 사용량 개선이 들어 있어요. 설치 예제는 공개된 `0.2.3`을 사용해요. 차이는 [변경 이력](CHANGELOG.md#unreleased)에서 확인할 수 있어요.
 
 ## 처음이라면
 
@@ -36,7 +38,7 @@ OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토
 설치가 잘 됐는지, 어디서 막혔는지만 [설치 피드백](https://github.com/ChoMinGi/langfuse-otel-java/issues/new?template=first_trace_feedback.yml)에 적어 주셔도 도움이 돼요.
 공개 글에는 키나 실제 고객 데이터, 비공개 프롬프트를 포함하지 말아 주세요.
 
-[로드맵](ROADMAP.md)에서 검토 중인 기능과 도움이 필요한 작업을 확인할 수 있어요.
+[로드맵](ROADMAP.md)에서 이미 반영된 변경, 다음 작업, 도움이 필요한 이슈을 확인할 수 있어요.
 참여하기 전에 [행동강령](CODE_OF_CONDUCT.md)을 읽어 주세요.
 
 직접 고쳐 보고 싶다면 [처음 참여하기 좋은 이슈](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)와

@@ -51,8 +51,8 @@ collectible. Percentiles cover producer recording calls, excluding pacing, flush
 This is one controlled receiver configuration, not a maximum-throughput, Langfuse capacity or
 universal leak-free guarantee. It must not be compared directly with the earlier macOS/1.62.0 run.
 
-[Raw measurements](experiments/core-operations/evidence/2026-09-25-release/load-soak.json) and
-[validated summary](experiments/core-operations/evidence/2026-09-25-release/load-soak-summary.json)
+[Raw measurements](../../experiments/core-operations/evidence/2026-09-25-release/load-soak.json) and
+[validated summary](../../experiments/core-operations/evidence/2026-09-25-release/load-soak-summary.json)
 are preserved in the repository.
 
 ## Maven Central verification

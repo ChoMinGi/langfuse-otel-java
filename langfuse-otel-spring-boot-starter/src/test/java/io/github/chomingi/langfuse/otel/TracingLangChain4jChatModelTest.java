@@ -25,13 +25,28 @@ class TracingLangChain4jChatModelTest {
     static final OpenTelemetryExtension otel = OpenTelemetryExtension.create();
 
     @Test
+    void doesNotSerializeSignedMediaInLegacyCapture() {
+        ChatModel proxy = proxy(new StubLangChain4jChatModel() {
+            @Override
+            public ChatResponse doChat(ChatRequest request) {
+                return ChatResponse.builder().aiMessage(dev.langchain4j.data.message.AiMessage.from("ok")).build();
+            }
+        });
+        var user = UserMessage.from(dev.langchain4j.data.message.TextContent.from("visible-text"),
+                dev.langchain4j.data.message.ImageContent.from("https://synthetic.invalid/photo?sig=hidden-signed-url"));
+        proxy.chat(ChatRequest.builder().messages(user).build());
+        var input = otel.getSpans().get(0).getAttributes().get(AttributeKey.stringKey("langfuse.observation.input"));
+        assertThat(input).contains("visible-text").doesNotContain("hidden-signed-url", "synthetic.invalid");
+    }
+
+    @Test
     void chatRequestCallsCaptureParametersAndResponse() {
         ChatModel proxy = proxy(new StubLangChain4jChatModel());
 
         ChatResponse response = proxy.chat(ChatRequest.builder()
                 .messages(SystemMessage.from("be concise"), UserMessage.from("hello"))
                 .parameters(DefaultChatRequestParameters.builder()
-                        .modelName("gpt-4o-mini")
+                        .modelName("requested-alias")
                         .temperature(0.2)
                         .topP(0.7)
                         .maxOutputTokens(64)
@@ -42,7 +57,9 @@ class TracingLangChain4jChatModelTest {
         assertThat(otel.getSpans()).hasSize(1);
         SpanData span = otel.getSpans().get(0);
         assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.system"))).isEqualTo("langchain4j");
-        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.request.model"))).isEqualTo("gpt-4o-mini");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.request.model"))).isEqualTo("requested-alias");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.response.model"))).isEqualTo("gpt-4o-mini");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.model.name"))).isEqualTo("gpt-4o-mini");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.input"))).contains("\"role\":\"user\"");
         assertThat(span.getAttributes().get(AttributeKey.longKey("gen_ai.usage.total_tokens"))).isEqualTo(9L);
     }

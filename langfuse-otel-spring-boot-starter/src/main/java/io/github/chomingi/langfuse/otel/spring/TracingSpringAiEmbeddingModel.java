@@ -15,6 +15,7 @@ import org.springframework.ai.embedding.EmbeddingOptions;
 import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.ai.embedding.EmbeddingResponseMetadata;
+import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.metadata.Usage;
 
 import java.util.List;
@@ -217,12 +218,9 @@ public class TracingSpringAiEmbeddingModel implements EmbeddingModel {
 
         EmbeddingResponseMetadata metadata = response.getMetadata();
         if (metadata != null) {
-            if (metadata.getModel() != null) {
-                span.setAttribute(LangfuseAttributes.GEN_AI_RESPONSE_MODEL, metadata.getModel());
-                span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, metadata.getModel());
-            }
+            ModelIdentitySupport.recordResponse(span, metadata.getModel());
             Usage usage = metadata.getUsage();
-            if (usage != null) {
+            if (usage != null && !(usage instanceof EmptyUsage)) {
                 if (usage.getPromptTokens() != null)
                     span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS, (long) usage.getPromptTokens());
                 if (usage.getTotalTokens() != null)

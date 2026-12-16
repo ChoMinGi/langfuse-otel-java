@@ -1,54 +1,40 @@
 # Community introduction and first-install feedback
 
-Prepared 2026-10-18. These are drafts, not submitted messages. No external-user feedback has
-been collected yet. The public feedback entry point is the repository's
-[first-trace issue form](https://github.com/ChoMinGi/langfuse-otel-java/issues/new?template=first_trace_feedback.yml).
+As of 2026-10-21 (KST), [langfuse-examples PR #40](https://github.com/langfuse/langfuse-examples/pull/40)
+is open and awaiting review. Its CLA check has passed. The feedback invitations below are drafts
+and have not been posted.
 
-## Proposed community listing
+## Submitted community listing
 
-Target: the **Community-maintained SDKs** table in
-[langfuse/langfuse-examples](https://github.com/langfuse/langfuse-examples#community-maintained-sdks),
-checked on 2026-10-18. The table already includes a JVM SDK. Propose this as another integration
-choice with an OpenTelemetry core; do not describe it as Langfuse's official Java SDK or the first JVM option.
+The PR adds one Java row to the **Community-maintained SDKs** table beside the existing JVM entry.
+It identifies the library as MIT-licensed and production preview. The description introduces the
+project and asks for inclusion; installation and verification details are in the project README.
 
-Proposed PR title: `docs: add langfuse-otel-java to community SDKs`
+PR title: `docs: add langfuse-otel-java to community SDKs`
 
-Proposed table row:
+Submitted table row:
 
 ```markdown
-| Java | Community-maintained OpenTelemetry integration with a standalone Java core and Spring Boot, Spring AI, and LangChain4j integrations (MIT, production preview): [ChoMinGi/langfuse-otel-java](https://github.com/ChoMinGi/langfuse-otel-java) | [@ChoMinGi](https://github.com/ChoMinGi) |
+| Java     | OpenTelemetry-based Langfuse tracing with a standalone core and Spring Boot, Spring AI, and LangChain4j integrations (MIT, production preview): [ChoMinGi/langfuse-otel-java](https://github.com/ChoMinGi/langfuse-otel-java) | [@ChoMinGi](https://github.com/ChoMinGi) |
 ```
 
-Proposed PR body:
-
-> Adds langfuse-otel-java as a community-maintained Java integration. I maintain this project.
-> It provides explicit observations, parent context, content-capture policies, and owned/external
-> OpenTelemetry setup, with optional Spring Boot, Spring AI, and LangChain4j integrations.
->
-> The project is MIT-licensed and marked production preview. Version 0.2.3 is available on
-> [Maven Central](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core/0.2.3).
-> Its [runnable first-trace example](https://github.com/ChoMinGi/langfuse-otel-java/tree/main/examples/first-trace)
-> uses synthetic content without a model API key and checks ingestion through Observations API v2.
-> [CI](https://github.com/ChoMinGi/langfuse-otel-java/actions/workflows/ci.yml) includes a pinned
-> Langfuse 4.41.0 read-back check. The README documents supported versions and limitations.
->
-> This is an additional OTel-based option alongside the existing JVM entry, not a request for
-> official support. Please let me know if another section is more appropriate.
+The [PR](https://github.com/langfuse/langfuse-examples/pull/40) has the current description and review
+status. No separate discussion, issue, or promotional comment was posted.
 
 ## Feedback invitation — English
 
-I maintain **langfuse-otel-java**, a community Java integration for Langfuse through OpenTelemetry.
-I'm looking for feedback on the first installation experience.
+I maintain **langfuse-otel-java**, which sends Java traces to Langfuse through OpenTelemetry.
+I'd like to hear where people get stuck setting it up.
 
 If you have Java 11+ and a Langfuse project, the
 [first-trace example](https://github.com/ChoMinGi/langfuse-otel-java/tree/main/examples/first-trace)
-downloads the published library, sends a small synthetic workflow, verifies ingestion, and prints
-a link to the trace. No model API key is needed.
+sends a fixed question and answer and prints a link once Langfuse receives the trace.
+It uses the published library and needs no model API key.
 
 Could you try it and [report how far you got](https://github.com/ChoMinGi/langfuse-otel-java/issues/new?template=first_trace_feedback.yml)?
-A successful install is useful feedback too. Java/OS versions, the confusing step, and what you
-would connect next are enough. Please remove credentials and private data. The library is currently
-production preview; supported versions and limitations are in the README.
+Successful installs are useful to hear about too. Your Java/OS versions and any confusing step
+are enough. Please remove credentials and private data. The library is production preview;
+supported versions and limitations are in the README.
 
 ## Feedback invitation — 한국어
 
@@ -67,7 +53,6 @@ Java 11 이상과 Langfuse 프로젝트가 있다면
 
 ## Handling responses
 
-For each voluntary report, reproduce the reported failure with the disclosed environment and
-link a fix or documentation change back to that issue. Ask for redacted details only when needed.
-Count successful installations separately from intended or ongoing use: trying the demo does not
-establish production adoption. Keep outreach drafts here until a destination and submission are authorized.
+Reproduce reported failures and link fixes back to the issue. Ask for redacted details if needed.
+A successful demo run is installation feedback, not evidence of production use.
+Choose a destination and review the invitation before posting it.

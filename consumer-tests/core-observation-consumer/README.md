@@ -11,5 +11,5 @@ From the repository root, using Java 17+ for the reactor:
 ```
 
 The consumer itself supports Java 11. Change `JAVA_HOME` before the second command to test that runtime.
-No live credentials or paid model calls are used. See [the API guide](../../OBSERVATION-API.md) for the
+No live credentials or paid model calls are used. See [the API guide](../../docs/OBSERVATION-API.md) for the
 Scope, cancellation, privacy and automatic-instrumentation boundaries.

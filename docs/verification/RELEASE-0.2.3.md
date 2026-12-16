@@ -29,7 +29,7 @@ for compatibility verification. The vulnerability gate was not relaxed and no su
 
 This result covers the published library dependency graph, including optional dependencies and
 excluding test dependencies. It does not certify the Boot 3 web examples or a downstream application's
-web stack: Spring MVC/WebFlux 6.2.19 remains affected there. See [SECURITY.md](SECURITY.md) for
+web stack: Spring MVC/WebFlux 6.2.19 remains affected there. See [SECURITY.md](../../SECURITY.md) for
 applicability, the Jackson BOM override and the Spring 7.0.9 OSS / 6.2.20 enterprise fix paths.
 
 ## Exact-commit Langfuse read-back
@@ -64,8 +64,8 @@ collectible. Percentiles cover producer recording calls, excluding pacing, flush
 This is one controlled receiver configuration, not a maximum-throughput, Langfuse capacity or
 universal leak-free guarantee.
 
-[Raw measurements](experiments/core-operations/evidence/2026-10-18-release/load-soak.json) and
-[validated summary](experiments/core-operations/evidence/2026-10-18-release/load-soak-summary.json)
+[Raw measurements](../../experiments/core-operations/evidence/2026-10-18-release/load-soak.json) and
+[validated summary](../../experiments/core-operations/evidence/2026-10-18-release/load-soak-summary.json)
 are preserved in the repository.
 
 ## Maven Central verification

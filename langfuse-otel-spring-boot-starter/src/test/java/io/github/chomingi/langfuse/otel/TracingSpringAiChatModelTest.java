@@ -29,11 +29,11 @@ class TracingSpringAiChatModelTest {
     static final OpenTelemetryExtension otel = OpenTelemetryExtension.create();
 
     @Test
-    void promptCallsCapturePromptMessagesAndResponseMetadata() {
+    void partialOptionsUseTheDelegateRequestModel() {
         ChatModel proxy = proxy(new StubSpringAiChatModel());
 
         ChatResponse response = proxy.call(new Prompt("What is Langfuse?", ChatOptions.builder()
-                .model("gpt-4o-mini")
+
                 .temperature(0.3)
                 .maxTokens(128)
                 .topP(0.8)
@@ -45,6 +45,30 @@ class TracingSpringAiChatModelTest {
         assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.system"))).isEqualTo("spring-ai");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.request.model"))).isEqualTo("gpt-4o-mini");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.response.model"))).isEqualTo("gpt-4o-mini");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.model.name"))).isEqualTo("gpt-4o-mini");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.input")))
+                .contains("\"role\":\"user\"");
+        assertThat(span.getAttributes().get(AttributeKey.longKey("gen_ai.usage.total_tokens"))).isEqualTo(12L);
+    }
+
+    @Test
+    void promptCallsCapturePromptMessagesAndResponseMetadata() {
+        ChatModel proxy = proxy(new StubSpringAiChatModel());
+
+        ChatResponse response = proxy.call(new Prompt("What is Langfuse?", ChatOptions.builder()
+                .model("requested-alias")
+                .temperature(0.3)
+                .maxTokens(128)
+                .topP(0.8)
+                .build()));
+
+        assertThat(response.getResult().getOutput().getText()).isEqualTo("answer: What is Langfuse?");
+        assertThat(otel.getSpans()).hasSize(1);
+        SpanData span = otel.getSpans().get(0);
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.system"))).isEqualTo("spring-ai");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.request.model"))).isEqualTo("requested-alias");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.response.model"))).isEqualTo("gpt-4o-mini");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.model.name"))).isEqualTo("gpt-4o-mini");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.input")))
                 .contains("\"role\":\"user\"");
         assertThat(span.getAttributes().get(AttributeKey.longKey("gen_ai.usage.total_tokens"))).isEqualTo(12L);

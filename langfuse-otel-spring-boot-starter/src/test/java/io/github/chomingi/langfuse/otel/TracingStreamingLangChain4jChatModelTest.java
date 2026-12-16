@@ -67,7 +67,7 @@ class TracingStreamingLangChain4jChatModelTest {
         ChatRequest request = ChatRequest.builder()
                 .messages(SystemMessage.from("be concise"), UserMessage.from("hello"))
                 .parameters(DefaultChatRequestParameters.builder()
-                        .modelName("gpt-4o-mini")
+                        .modelName("requested-alias")
                         .temperature(0.2)
                         .topP(0.7)
                         .maxOutputTokens(64)
@@ -108,7 +108,9 @@ class TracingStreamingLangChain4jChatModelTest {
         assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.TRACE_USER_ID)))
                 .isEqualTo("legacy-stream-user");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.system"))).isEqualTo("langchain4j");
-        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.request.model"))).isEqualTo("gpt-4o-mini");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.request.model"))).isEqualTo("requested-alias");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("gen_ai.response.model"))).isEqualTo("gpt-4o-mini");
+        assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.model.name"))).isEqualTo("gpt-4o-mini");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.input")))
                 .contains("\"role\":\"user\"").contains("hello");
         assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.output")))

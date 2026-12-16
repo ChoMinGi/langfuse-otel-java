@@ -33,7 +33,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: maven
+
+      - name: Restore Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: restore
+          scope: quality-release-profile-jdk17
 
       - name: Build quality evidence with the release profile
         run: >-
@@ -94,6 +99,12 @@ jobs:
             ]
             | length == 0
           ' target/trivy-vulnerabilities.json > /dev/null
+
+      - name: Save Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: save
+          scope: quality-release-profile-jdk17
 
       - name: Retain quality evidence
         if: always()

@@ -1,0 +1,4 @@
+{"mode": "official", "traceId": "cf897789a0f375f7678ccb1c7895a0a4", "spans": 4, "rawConversationMetadata": true, "langfuse": "4.97.0", "springAi": "1.0.9", "providerCallsPerTrace": 1, "chatTokens": 8}
+{"mode": "official", "traceId": "996d1b610bf8b7a76e9c978179aab1d4", "spans": 4, "rawConversationMetadata": true, "langfuse": "4.97.0", "springAi": "1.0.9", "providerCallsPerTrace": 1, "chatTokens": 8}
+{"mode": "native", "traceId": "68255b347296ca7efdfb2a3698ebde67", "spans": 4, "rawConversationMetadata": false, "langfuse": "4.97.0", "springAi": "1.0.9", "providerCallsPerTrace": 1, "chatTokens": 8}
+{"mode": "native", "traceId": "75bc5684743748776c393d7f8f986298", "spans": 4, "rawConversationMetadata": false, "langfuse": "4.97.0", "springAi": "1.0.9", "providerCallsPerTrace": 1, "chatTokens": 8}

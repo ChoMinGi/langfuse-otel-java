@@ -32,7 +32,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: maven
+
+      - name: Restore Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: restore
+          scope: docker-core-lf4.41-jdk17
 
       - name: Install the exact core artifact
         run: ./mvnw -B -ntp -pl langfuse-otel-core -am -DskipTests -Djacoco.skip=true install
@@ -41,6 +46,12 @@ jobs:
         env:
           FIRST_TRACE_CAPTURE_SCREENSHOT: ${{ github.event_name == 'workflow_dispatch' && inputs.capture_screenshot || 'false' }}
         run: bash experiments/core-preflight/docker/run.sh
+
+      - name: Save Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: save
+          scope: docker-core-lf4.41-jdk17
 
       - name: Retain exact-commit read-back evidence
         if: always()

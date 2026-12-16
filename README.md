@@ -84,6 +84,17 @@ Add the starter alongside your existing Spring AI or LangChain4j provider depend
 </dependency>
 ```
 
+Or with Gradle (Kotlin DSL):
+
+```kotlin
+// build.gradle.kts
+repositories { mavenCentral() }
+
+dependencies {
+    implementation("io.github.chomingi:langfuse-otel-spring-boot-starter:0.2.3")
+}
+```
+
 ```yaml
 # application.yml
 langfuse:
@@ -115,6 +126,15 @@ also need to review the [Spring 6.2 limitations](SECURITY.md#spring-62-web-frame
     <artifactId>langfuse-otel-core</artifactId>
     <version>0.2.3</version>
 </dependency>
+```
+
+Or with Gradle (Kotlin DSL):
+
+```kotlin
+// build.gradle.kts
+dependencies {
+    implementation("io.github.chomingi:langfuse-otel-core:0.2.3")
+}
 ```
 
 Create a `LangfuseOtel` instance for the application's lifetime, as shown in the

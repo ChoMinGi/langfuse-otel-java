@@ -116,6 +116,8 @@ jobs:
 
       - name: Verify the published first-trace example (no credentials)
         run: ./mvnw -B -ntp -f examples/first-trace/pom.xml verify
+      - name: Verify the cross-thread trace example (no credentials)
+        run: ./mvnw -B -ntp -f examples/cross-thread-trace/pom.xml verify
 
       - name: Save Maven release cache
         uses: ./.github/actions/maven-cache

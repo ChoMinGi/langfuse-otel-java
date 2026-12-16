@@ -6,6 +6,13 @@ Run [first-trace](first-trace/) with Java 11+ and a Langfuse project. It downloa
 library, sends a fixed question and answer, and prints a trace link after checking ingestion.
 You do not need a model API key or a local library build.
 
+## Parent trace across threads
+
+Run [cross-thread-trace](cross-thread-trace/) with Java 11+. It needs no Langfuse project, no
+model API key, and no local library build: a parent observation hands its context to an
+executor, the child runs on another thread, and an in-memory check verifies the shared trace
+ID and the child's parent span ID for both a successful and a failed task.
+
 ## Spring Boot integrations
 
 The [Spring AI](spring-ai-example/) and [LangChain4j](langchain4j-example/) examples use OpenAI.

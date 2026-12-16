@@ -1,0 +1,140 @@
+{% assign t = site.data[page.lang] -%}
+{% assign ref = site.github.build_revision | default: 'main' -%}
+<!doctype html>
+<html lang="{{ page.lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ t.title | escape }} — {{ site.title }}</title>
+  <meta name="description" content="{{ t.description | escape }}">
+  <meta name="theme-color" content="#fbfaf7">
+  <link rel="icon" href="images/trace-mark.png">
+  <link rel="alternate" hreflang="en" href="./">
+  <link rel="alternate" hreflang="ko" href="ko.html">
+  <link rel="stylesheet" href="assets/guide.css?v={{ ref }}">
+  <script defer src="assets/guide.js?v={{ ref }}"></script>
+</head>
+<body id="overview" data-copy="{{ t.copy }}" data-copied="{{ t.copied }}" data-select="{{ t.select }}">
+  <a class="skip" href="#first-trace">{{ t.skip }}</a>
+  <header class="mast">
+    <nav class="shell" aria-label="{{ t.nav }}">
+      <a class="identity" href="#overview"><img src="images/trace-mark.png" alt="" width="39" height="39">{{ site.title }}</a>
+      <a class="version" href="{{ site.project }}/releases/tag/v{{ site.release }}">v{{ site.release }}</a>
+      <div class="headlinks">
+        <a href="#first-trace">{{ t.guide }}</a>
+        <a href="{{ site.project }}/blob/{{ ref }}/ROADMAP.md">{{ t.roadmap }}</a>
+        <a href="{{ site.project }}/discussions">{{ t.discuss }}</a>
+      </div>
+      <a class="locale" lang="{{ page.other_lang }}" hreflang="{{ page.other_lang }}" href="{{ page.other_page }}">{{ page.other_label }}</a>
+      <a class="source" href="{{ site.project }}">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main>
+    <div class="intro">
+      <div class="shell hero">
+        <div class="headline">
+          <p class="eyebrow">{{ t.tag }}</p>
+          <h1>{{ t.heading }}<br><span>{{ t.accent }}</span></h1>
+          <p class="summary">{{ t.intro }}</p>
+          <div class="calls">
+            <a href="#first-trace" class="primary">{{ t.start }} <span aria-hidden="true">↓</span></a>
+            <a href="#integrate">{{ t.install }} <span aria-hidden="true">→</span></a>
+          </div>
+        </div>
+        {% include trace.html %}
+      </div>
+    </div>
+    <div class="shell layout">
+      <aside>
+        <nav aria-label="{{ t.contents }}">
+          <p class="kicker">{{ t.contents }}</p>
+          <a href="#first-trace">{{ t.first }}</a>
+          <a href="#verify">{{ t.verify }}</a>
+          <a href="#integrate">{{ t.install }}</a>
+          <a href="#compatibility">{{ t.compat }}</a>
+          <a href="#troubleshooting">{{ t.trouble }}</a>
+          <a href="#community">{{ t.community }}</a>
+        </nav>
+      </aside>
+      <article>
+        <section id="first-trace">
+          <h2>{{ t.first }}</h2>
+          <p>{{ t.needs }}</p>
+          <p>{{ t.getkeys }}</p>
+          {% include commands.html %}
+        </section>
+        <section id="verify">
+          <h2>{{ t.verify }}</h2>
+          <p>{{ t.verified }}</p>
+          <pre class="result" tabindex="0"><code>Verified 3 observations: CHAIN -&gt; TOOL + GENERATION
+Verified parent links, synthetic input/output, and shared metadata.</code></pre>
+          <details class="capture">
+            <summary>{{ t.show }}</summary>
+            <a href="images/first-trace.png"><img loading="lazy" src="images/first-trace.png" alt="java-first-trace, lookup-docs, answer-question — Langfuse 4.41.0" width="1440" height="900"></a>
+          </details>
+          <p>{{ t.capture }}</p>
+          <div class="links">
+            <a href="{{ site.project }}/blob/{{ ref }}/examples/first-trace/src/main/java/com/example/FirstTrace.java">{{ t.samplejava }}</a>
+            <a href="{{ site.project }}/issues/new?template=first_trace_feedback.yml">{{ t.feedback }}</a>
+          </div>
+        </section>
+        <section id="integrate">
+          <h2>{{ t.choose }}</h2>
+          <p>{{ t.choosehint }}</p>
+          {% include integrations.html %}
+        </section>
+        <section id="compatibility">
+          <h2>{{ t.compat }}</h2>
+          <p><strong>v{{ site.release }}</strong> &nbsp; {{ t.preview }}</p>
+          <table>
+            <thead><tr><th scope="col">{{ t.component }}</th><th scope="col">{{ t.versions }}</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Java</th><td>11, 17, 21 (core) / 17, 21 (starter)</td></tr>
+              <tr><th scope="row">Spring Boot</th><td>3.5.16</td></tr>
+              <tr><th scope="row">Spring AI</th><td>1.0.9 / 1.1.8</td></tr>
+              <tr><th scope="row">LangChain4j</th><td>1.0.0 / 1.18.0</td></tr>
+              <tr><th scope="row">OpenTelemetry SDK</th><td>1.66.0</td></tr>
+              <tr><th scope="row">Langfuse ({{ t.self }})</th><td>4.41.0 (Observations API v2)</td></tr>
+            </tbody>
+          </table>
+          <p>{{ t.scope }}</p>
+          <div class="links">
+            <a href="{{ site.project }}#compatibility">{{ t.matrix }}</a>
+            <a href="{{ site.project }}/releases">{{ t.releases }}</a>
+          </div>
+        </section>
+        <section id="troubleshooting">
+          <h2>{{ t.trouble }}</h2>
+          <details><summary>{{ t.javaissue }}</summary><p>{{ t.javaanswer }}</p></details>
+          <details><summary>{{ t.authissue }}</summary><p>{{ t.authanswer }}</p></details>
+          <details><summary>{{ t.pathissue }}</summary><p>{{ t.pathanswer }}</p></details>
+          <details><summary>{{ t.timeoutissue }}</summary><p>{{ t.timeoutanswer }}</p></details>
+          <details><summary>{{ t.doubleissue }}</summary><p>{{ t.doubleanswer }}</p></details>
+        </section>
+        <section id="community">
+          <h2>{{ t.community }}</h2>
+          <p>{{ t.welcome }}</p>
+          <div class="links">
+            <a href="{{ site.project }}/discussions/categories/q-a">{{ t.ask }}</a>
+            <a href="{{ site.project }}/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22">{{ t.firstpr }}</a>
+            <a href="{{ site.project }}/blob/{{ ref }}/CONTRIBUTING.md">{{ t.contribute }}</a>
+          </div>
+          <a class="topic" href="{{ site.project }}/discussions/55">
+            <span class="kicker">{{ t.topic }} #55</span>
+            <strong>{{ t.conversation }} <span aria-hidden="true">↗</span></strong>
+          </a>
+        </section>
+      </article>
+    </div>
+  </main>
+  <footer>
+    <div class="shell">
+      <a href="{{ site.project }}/blob/{{ ref }}/LICENSE">MIT</a>
+      <a href="{{ site.project }}/blob/{{ ref }}/CODE_OF_CONDUCT.md">{{ t.conduct }}</a>
+      <a href="{{ site.project }}/blob/{{ ref }}/SECURITY.md">{{ t.security }}</a>
+      <a href="{{ site.project }}/blob/{{ ref }}/ROADMAP.md">{{ t.roadmap }}</a>
+      <a href="#overview">{{ t.back }} ↑</a>
+    </div>
+  </footer>
+</body>
+</html>

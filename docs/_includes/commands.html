@@ -1,0 +1,40 @@
+<div class="controls" hidden>
+  <label>{{ t.region }}
+    <select id="host">
+      <option value="https://cloud.langfuse.com">EU</option>
+      <option value="https://us.cloud.langfuse.com">US</option>
+      <option value="https://jp.cloud.langfuse.com">Japan</option>
+      <option value="https://langfuse.example.com">{{ t.self }}</option>
+    </select>
+  </label>
+  <label>{{ t.shell }}
+    <select id="shell">
+      <option value="bash">Bash / Zsh</option>
+      <option value="powershell">PowerShell</option>
+    </select>
+  </label>
+</div>
+<p class="note" id="host-help" hidden>{{ t.hosttip }}</p>
+<noscript><p>{{ t.regiontip }} <a href="{{ site.project }}/tree/{{ ref }}/examples/first-trace">EU / US / Japan / {{ t.self }}</a></p></noscript>
+<div class="snippet" id="bash">
+  <div class="bar">Bash / Zsh</div>
+  <pre tabindex="0"><code>git clone https://github.com/ChoMinGi/langfuse-otel-java.git
+cd langfuse-otel-java
+
+<span>export</span> LANGFUSE_HOST="<b class="origin">https://cloud.langfuse.com</b>"
+<span>export</span> LANGFUSE_PUBLIC_KEY="pk-lf-..."
+<span>export</span> LANGFUSE_SECRET_KEY="sk-lf-..."
+
+./mvnw -B -ntp -f examples/first-trace/pom.xml compile exec:java</code></pre>
+</div>
+<div class="snippet" id="powershell">
+  <div class="bar">PowerShell</div>
+  <pre tabindex="0"><code>git clone https://github.com/ChoMinGi/langfuse-otel-java.git
+cd langfuse-otel-java
+
+<span>$env:LANGFUSE_HOST</span> = "<b class="origin">https://cloud.langfuse.com</b>"
+<span>$env:LANGFUSE_PUBLIC_KEY</span> = "pk-lf-..."
+<span>$env:LANGFUSE_SECRET_KEY</span> = "sk-lf-..."
+
+.\mvnw.cmd -B -ntp -f examples/first-trace/pom.xml compile exec:java</code></pre>
+</div>

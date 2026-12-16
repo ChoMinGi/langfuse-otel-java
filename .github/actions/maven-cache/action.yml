@@ -1,0 +1,55 @@
+name: Isolated Maven release cache
+description: Restore and save verified job-local Maven releases
+inputs:
+  phase:
+    description: restore or save
+    required: true
+  scope:
+    description: Job, JDK, and matrix coordinates
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Cache identity
+      id: identity
+      shell: bash
+      env:
+        SCOPE: ${{ inputs.scope }}
+        PHASE: ${{ inputs.phase }}
+        GRAPH: ${{ hashFiles('**/pom.xml', '.mvn/**', '.github/workflows/ci.yml', '.github/workflows/quality.yml', '.github/workflows/docker-e2e.yml', '.github/workflows/observation-e2e.yml', '.github/actions/maven-cache/action.yml', '.github/scripts/maven-cache.py', '.github/scripts/maven-bootstrap.py', '.github/actions/maven-distribution/action.yml', 'e2e/langfuse-docker/run.sh', 'experiments/core-preflight/docker/run.sh') }}
+      run: |
+        set -euo pipefail
+        [[ "$SCOPE" =~ ^[a-zA-Z0-9._-]+$ && "$GRAPH" =~ ^[a-f0-9]{64}$ ]]
+        [[ "$PHASE" == restore || "$PHASE" == save ]]
+        prefix="maven-release-v1-$RUNNER_OS-$RUNNER_ARCH-$SCOPE-$GRAPH-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+    - name: Restore matching release cache
+      if: inputs.phase == 'restore'
+      id: restore
+      uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      with:
+        path: ~/.m2/repository
+        key: ${{ steps.identity.outputs.key }}
+        restore-keys: ${{ steps.identity.outputs.prefix }}
+
+    - name: Install verified Maven Wrapper distribution
+      if: inputs.phase == 'restore'
+      uses: ./.github/actions/maven-distribution
+
+    - name: Inventory downloads
+      id: inventory
+      shell: bash
+      env:
+        PHASE: ${{ inputs.phase }}
+        SCOPE: ${{ inputs.scope }}
+        MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+      run: python3 .github/scripts/maven-cache.py "$PHASE" "$SCOPE" "$MATCHED"
+
+    - name: Save if release artifacts changed
+      if: inputs.phase == 'save' && steps.inventory.outputs.changed == 'true'
+      uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      with:
+        path: ~/.m2/repository
+        key: ${{ steps.identity.outputs.key }}

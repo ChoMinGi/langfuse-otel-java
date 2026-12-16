@@ -42,7 +42,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: maven
+
+      - name: Restore Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: restore
+          scope: docker-framework-jdk17
 
       - name: Run the disposable Langfuse stack and framework read-back
         env:
@@ -67,3 +72,9 @@ jobs:
           path: ${{ runner.temp }}/langfuse-*-evidence.jsonl
           if-no-files-found: error
           retention-days: 14
+
+      - name: Save Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: save
+          scope: docker-framework-jdk17

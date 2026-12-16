@@ -420,11 +420,19 @@ jobs:
     with:
       checkout_ref: ${{ needs.preflight.outputs.release_sha }}
 
+  docker-e2e:
+    name: release framework Docker E2E
+    needs: [preflight]
+    uses: ./.github/workflows/docker-e2e.yml
+    with:
+      langfuse_version: "4.97.0"
+      checkout_ref: ${{ needs.preflight.outputs.release_sha }}
+
   release-gate:
     name: release quality gate
     runs-on: ubuntu-latest
     if: always()
-    needs: [preflight, verify, core, starter, consumer-smoke, quality, observation-readback]
+    needs: [preflight, verify, core, starter, consumer-smoke, quality, observation-readback, docker-e2e]
     permissions: {}
     steps:
       - name: Require every release candidate gate
@@ -437,11 +445,12 @@ jobs:
           CONSUMER_RESULT: ${{ needs.consumer-smoke.result }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           READBACK_RESULT: ${{ needs.observation-readback.result }}
+          DOCKER_E2E_RESULT: ${{ needs.docker-e2e.result }}
         run: |
           set -euo pipefail
           failed=false
 
-          for gate in PREFLIGHT VERIFY CORE STARTER CONSUMER QUALITY READBACK; do
+          for gate in PREFLIGHT VERIFY CORE STARTER CONSUMER QUALITY READBACK DOCKER_E2E; do
             result_variable="${gate}_RESULT"
             result="${!result_variable}"
             echo "$gate: $result"

@@ -53,6 +53,57 @@ The library applies Langfuse context directly to spans it creates. It cannot add
 already-built external SDK. To copy the same metadata onto third-party spans, set the attributes
 yourself or install a span processor when building your SDK.
 
+### Standalone OTLP authentication
+
+Basic uses `langfuse.public-key` and `langfuse.secret-key` as before. Bearer is not in the published 0.2.3 artifact and requires
+`langfuse.project-id` and `langfuse.secret-key` instead. The two forms are mutually exclusive;
+the exporter sends `langfuse-project-id` only with Bearer and never falls back between forms.
+A wrong header is not proof of rejection. Langfuse 4.97.0 routes a project-bound key to
+the key's own project even when this header disagrees. Use a key scoped to the intended project;
+HTTP 200 does not confirm that the requested project ID was used.
+Keep HTTPS enabled except for the pre-existing explicit loopback-only development option.
+The external SDK remains responsible for its own authentication.
+
+## Opt in to native Spring AI Observation tracing
+
+This mode is unreleased; the published 0.2.3 starter does not include it.
+
+Use this mode when a Boot application already sends Spring AI Micrometer observations through its own
+OpenTelemetry SDK. This is not an exporter. Keep Actuator observation auto-configuration, the
+Micrometer OpenTelemetry bridge, and your existing OTLP pipeline enabled. Use the same application's
+OpenTelemetry SDK for Micrometer and the starter. Do not manually register a second tracing handler
+on the same registry. The existing Spring AI decorator remains the default; LangChain4j is unchanged.
+Explicitly disabled tracing or GenAI observations, or an inactive observation registry, fail startup
+with a configuration error in native mode. There is no silent fallback or second pipeline.
+
+```yaml
+langfuse:
+  otel-mode: external
+  spring-ai:
+    instrumentation: native
+```
+
+Boot selects the Langfuse-aware tracing handler **instead of** its generic handler for Spring AI
+model and tool observations. It uses the same Micrometer tracer and parent context,
+preserves native sampling and scope, and uses Core to apply content and exception capture policies.
+An application using other custom tracing handlers, auto-instrumentation agents, or manual
+`@ObserveGeneration` spans must still decide which layer owns each operation.
+
+To export to Langfuse, configure the application exporter for OTLP/HTTP, sending to
+`/api/public/otel/v1/traces` with `x-langfuse-ingestion-version: 4`.
+The [Langfuse OTLP guide](https://langfuse.com/integrations/native/opentelemetry) documents Basic
+authentication with public/secret keys, and Bearer authentication with a secret key and
+`langfuse-project-id`. Credentials are managed by the exporter, not this adapter.
+
+Leave Spring AI's prompt, completion, tool content, and observation error logging off: native mode
+rejects supported framework switches that bypass Langfuse capture. Configure `langfuse.content`,
+`langfuse.exception` and the existing redactors instead. Cancellation does not capture a partial
+model response. This applies to the adapter-owned spans, not arbitrary third-party telemetry or logs.
+Spring AI 1.0.x's `MessageAggregator` can still log a streaming exception outside Observation;
+if your log sink must not contain provider errors, filter that logger independently (for example,
+`logging.level.org.springframework.ai.chat.model.MessageAggregator=OFF`).
+Image and embedding binary/vector output are not recorded by the native adapter.
+
 ## Local Docker
 
 The Docker checks in this repository put a TLS proxy in front of Langfuse. Use that setup

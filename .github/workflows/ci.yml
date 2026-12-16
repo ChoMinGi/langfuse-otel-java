@@ -38,11 +38,13 @@ jobs:
     with:
       checkout_ref: ${{ github.sha }}
 
-  cache-validation-docker:
+  docker-e2e:
     needs: [maven-distribution]
-    name: Framework Docker E2E for cache validation
-    if: github.event_name == 'pull_request' && github.head_ref == 'ci/maven-central-retry-backoff'
+    name: framework Docker E2E
     uses: ./.github/workflows/docker-e2e.yml
+    with:
+      langfuse_version: "4.97.0"
+      checkout_ref: ${{ github.sha }}
 
   verify:
     needs: [maven-distribution]

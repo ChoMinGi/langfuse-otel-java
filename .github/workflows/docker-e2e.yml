@@ -1,24 +1,40 @@
 name: Docker E2E
 
 on:
-  workflow_call:
   workflow_dispatch:
+    inputs:
+      langfuse_version:
+        description: Pinned Langfuse Docker version
+        type: choice
+        options: [4.97.0, 4.0.0-rc.2]
+        default: 4.97.0
+  workflow_call:
+    inputs:
+      langfuse_version:
+        description: Pinned Langfuse Docker version
+        type: string
+        default: 4.97.0
+      checkout_ref:
+        description: Exact source revision to test
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: docker-e2e-${{ github.ref }}
+  group: docker-e2e-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   framework-readback:
-    name: Spring AI and LangChain4j read-back
+    name: Framework read-back and authentication (Langfuse ${{ inputs.langfuse_version }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
           persist-credentials: false
 
       - name: Set up Java 17
@@ -34,7 +50,26 @@ jobs:
           scope: docker-framework-jdk17
 
       - name: Run the disposable Langfuse stack and framework read-back
-        run: ./e2e/langfuse-docker/run.sh
+        env:
+          LANGFUSE_E2E_VERSION: ${{ inputs.langfuse_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./e2e/langfuse-docker/run.sh | tee "$RUNNER_TEMP/langfuse-docker-e2e.log"
+          grep '^P0_EVIDENCE ' "$RUNNER_TEMP/langfuse-docker-e2e.log" \
+            | sed 's/^P0_EVIDENCE //' > "$RUNNER_TEMP/langfuse-trace-evidence.jsonl"
+          if [[ "$LANGFUSE_E2E_VERSION" == "4.97.0" ]]; then
+            grep '^P0_AUTH_EVIDENCE ' "$RUNNER_TEMP/langfuse-docker-e2e.log" \
+              | sed 's/^P0_AUTH_EVIDENCE //' > "$RUNNER_TEMP/langfuse-auth-evidence.jsonl"
+          fi
+
+      - name: Keep sanitized Docker comparison evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: langfuse-docker-evidence-${{ inputs.langfuse_version }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/langfuse-*-evidence.jsonl
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Save Maven release cache
         uses: ./.github/actions/maven-cache

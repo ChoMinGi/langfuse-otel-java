@@ -148,6 +148,35 @@ Your SDK or Collector must export to Langfuse; the library leaves its flush and 
 The [SDK setup guide](docs/spring-boot.md#choose-the-opentelemetry-sdk) covers bean selection,
 the OTLP endpoint, and authentication headers.
 
+### Native Spring AI Observation (opt-in, unreleased)
+
+If Spring AI already emits Micrometer observations through your OpenTelemetry SDK, set
+`langfuse.otel-mode=external` and `langfuse.spring-ai.instrumentation=native`. Keep the Boot
+observation registry and Micrometer OTel bridge enabled. The default decorator remains unchanged.
+
+The Langfuse 4.97.0 Docker comparison uses one synthetic model call (5 input and 3 output tokens):
+
+| Configuration | Generations | Input / output tokens |
+|---|---:|---:|
+| Official Spring AI integration only | 1 | 5 / 3 |
+| Default starter alongside native Spring AI tracing | 2 | 10 / 6 |
+| Native adapter | 1 | 5 / 3 |
+
+Official tracing already gets the count right. The adapter's added value is to apply the
+starter's Langfuse metadata and opt-in redaction and capture policies to that single span.
+See the [reproducible trace comparison](docs/native-observation-p0-verification.md) and
+[configuration and logging boundaries](docs/spring-boot.md#opt-in-to-native-spring-ai-observation-tracing).
+
+**Tool calling limitation:** With Spring AI 1.0.9 or 1.1.8's internal tool execution loop,
+Spring AI can report cumulative usage on a later model observation. The native adapter
+avoids duplicate spans but does not correct those usage values. Summing them across
+model observations can overcount tokens ([synthetic reproduction: 34 reported vs. 26 actual](https://github.com/ChoMinGi/langfuse-otel-java/blob/71104b6f6b641d30fa77645faf9bff3f441693a6/docs/native-tool-usage-upstream-repro.md)).
+
+For the **standalone** exporter, Basic is still the default (public + secret key). To use
+Bearer instead (unreleased; not available in 0.2.3), pass `.projectId(projectId).secretKey(secretKey)` or set
+`langfuse.project-id` and `langfuse.secret-key`; omit the public key. External mode
+continues to use the application's exporter settings.
+
 ## What gets traced
 
 The starter supports these model calls through Spring-managed proxies:
@@ -157,7 +186,7 @@ The starter supports these model calls through Spring-managed proxies:
 | Spring AI | Chat, streaming chat, embeddings, and images |
 | LangChain4j | Chat, streaming chat, embeddings, and image generation/editing |
 
-It records model names, available token usage, model parameters, and streaming first-token timing.
+It records model names, available token usage, and model parameters. Streaming first-token timing is provided by the decorator; native-mode parity is not verified.
 Errors include the exception type by default. Input, output, exception messages, and stack traces
 require opt-in. See the [method list and proxy limits](docs/spring-boot.md#what-gets-traced).
 

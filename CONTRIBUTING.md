@@ -149,7 +149,7 @@ The current Boot 3 adapter line uses tracing decorators and type-preserving Spri
 
 Streaming adapters create state per subscription or invocation and use raw OpenTelemetry spans
 with short-lived scopes at callback boundaries. See the
-[asynchronous lifecycle design](DESIGN.md#asynchronous-observation-and-context-lifecycle).
+[asynchronous lifecycle design](docs/DESIGN.md#asynchronous-observation-and-context-lifecycle).
 
 ## Releasing
 

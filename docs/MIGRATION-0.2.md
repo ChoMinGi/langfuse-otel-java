@@ -18,7 +18,7 @@ langfuse:
 
 Enabling capture without a `ContentRedactor` exports the selected values unchanged up to the
 configured limit. Production applications should install one reviewed, thread-safe redactor before
-capturing sensitive content. See [SECURITY.md](SECURITY.md) for fail-closed behavior and streaming
+capturing sensitive content. See [SECURITY.md](../SECURITY.md) for fail-closed behavior and streaming
 limits. Legacy `LangfuseTrace`, `LangfuseSpan`, and `LangfuseGeneration` input/output calls still
 record content directly. The `LangfuseObservation` API added in 0.2.2 applies the capture policy
 even to explicit calls; its input/output capture is off by default.

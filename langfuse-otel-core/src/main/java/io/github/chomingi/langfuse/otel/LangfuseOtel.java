@@ -21,6 +21,7 @@ import java.util.Base64;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Entry point for Langfuse tracing via OpenTelemetry. Use {@link #builder()} to configure and create an instance.
@@ -287,6 +288,30 @@ public class LangfuseOtel implements AutoCloseable {
     public void recordException(LangfuseGeneration generation, Throwable throwable) {
         if (generation != null) {
             recordException(generation.getSpan(), throwable);
+        }
+    }
+
+    /**
+     * Records pre-encoded automatic content only if it remains valid after policy redaction and length limiting.
+     * Intended for integrations that need a structured shape rather than a truncated JSON fragment.
+     *
+     * @param span destination span; {@code null} is ignored
+     * @param type selects the existing input or output capture policy
+     * @param encoded pre-encoded content; {@code null} is ignored
+     * @param valid validation of the captured representation; failure omits the value without a fallback
+     */
+    public void recordValidatedContent(Span span, ContentCaptureType type, String encoded, Predicate<String> valid) {
+        if (span == null || encoded == null || type == null || valid == null) {
+            return;
+        }
+        try {
+            String captured = contentCapturePolicy.capture(type, encoded);
+            if (captured != null && valid.test(captured)) {
+                span.setAttribute(type == ContentCaptureType.INPUT
+                        ? LangfuseAttributes.OBSERVATION_INPUT : LangfuseAttributes.OBSERVATION_OUTPUT, captured);
+            }
+        } catch (Throwable ignored) {
+            // Fail closed. Automatic telemetry must not change application behavior.
         }
     }
 

@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -135,6 +136,7 @@ public class TracingSpringAiChatModel implements ChatModel {
             }
 
             Span span = createdSpan;
+            StreamUsage streamUsage = new StreamUsage();
 
             Flux<ChatResponse> delegateStream;
             try {
@@ -162,7 +164,7 @@ public class TracingSpringAiChatModel implements ChatModel {
                                 String text = chunk.getResult().getOutput().getText();
                                 if (text != null && accumulated != null) accumulated.append(text);
                             }
-                            setStreamResponseAttributesOnSpan(span, chunk);
+                            setStreamResponseAttributesOnSpan(span, chunk, streamUsage);
                         } catch (Throwable failure) {
                             InstrumentationFailureSupport.rethrowIfFatal(failure);
                             log.debug("Failed to record streaming chunk attributes", failure);
@@ -208,7 +210,8 @@ public class TracingSpringAiChatModel implements ChatModel {
             options = delegate.getDefaultOptions();
         }
         if (options != null) {
-            if (options.getModel() != null) gen.model(options.getModel());
+            String model = requestModel(prompt, options);
+            if (model != null && !model.isBlank()) gen.model(model);
             if (options.getTemperature() != null) gen.temperature(options.getTemperature());
             if (options.getMaxTokens() != null) gen.maxTokens(options.getMaxTokens());
             if (options.getTopP() != null) gen.topP(options.getTopP());
@@ -239,13 +242,10 @@ public class TracingSpringAiChatModel implements ChatModel {
 
         ChatResponseMetadata metadata = response.getMetadata();
         if (metadata != null) {
-            if (metadata.getModel() != null) {
-                gen.responseModel(metadata.getModel());
-                gen.model(metadata.getModel());
-            }
+            ModelIdentitySupport.recordResponse(gen.getSpan(), metadata.getModel());
 
             Usage usage = metadata.getUsage();
-            if (usage != null) {
+            if (usage != null && !(usage instanceof EmptyUsage)) {
                 if (usage.getPromptTokens() != null) gen.inputTokens(usage.getPromptTokens());
                 if (usage.getCompletionTokens() != null) gen.outputTokens(usage.getCompletionTokens());
                 if (usage.getTotalTokens() != null) gen.totalTokens(usage.getTotalTokens());
@@ -265,7 +265,8 @@ public class TracingSpringAiChatModel implements ChatModel {
             options = delegate.getDefaultOptions();
         }
         if (options != null) {
-            if (options.getModel() != null) span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, options.getModel());
+            String model = requestModel(prompt, options);
+            if (model != null && !model.isBlank()) span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, model);
             if (options.getTemperature() != null) span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_TEMPERATURE, options.getTemperature());
             if (options.getMaxTokens() != null) span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MAX_TOKENS, (long) options.getMaxTokens());
             if (options.getTopP() != null) span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_TOP_P, options.getTopP());
@@ -275,23 +276,47 @@ public class TracingSpringAiChatModel implements ChatModel {
         }
     }
 
-    private void setStreamResponseAttributesOnSpan(Span span, ChatResponse chunk) {
+    private String requestModel(Prompt prompt, ChatOptions options) {
+        String model = options.getModel();
+        if (model == null && prompt.getOptions() != null) {
+            ChatOptions defaults = delegate.getDefaultOptions();
+            return defaults == null ? null : defaults.getModel();
+        }
+        return model;
+    }
+
+    private void setStreamResponseAttributesOnSpan(Span span, ChatResponse chunk, StreamUsage streamUsage) {
         if (chunk == null) return;
         ChatResponseMetadata metadata = chunk.getMetadata();
         if (metadata == null) return;
 
-        if (metadata.getModel() != null) {
-            span.setAttribute(LangfuseAttributes.GEN_AI_RESPONSE_MODEL, metadata.getModel());
-            span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, metadata.getModel());
-        }
+        ModelIdentitySupport.recordResponse(span, metadata.getModel());
         Usage usage = metadata.getUsage();
-        if (usage != null) {
-            if (usage.getPromptTokens() != null && usage.getPromptTokens() > 0)
-                span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS, (long) usage.getPromptTokens());
-            if (usage.getCompletionTokens() != null && usage.getCompletionTokens() > 0)
-                span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_OUTPUT_TOKENS, (long) usage.getCompletionTokens());
-            if (usage.getTotalTokens() != null && usage.getTotalTokens() > 0)
-                span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS, (long) usage.getTotalTokens());
+        if (usage != null && !(usage instanceof EmptyUsage)) {
+            streamUsage.record(span, usage);
+        }
+    }
+
+    private static final class StreamUsage {
+        private boolean positiveInput;
+        private boolean positiveOutput;
+        private boolean positiveTotal;
+
+        void record(Span span, Usage usage) {
+            positiveInput = recordCount(span, LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS,
+                    usage.getPromptTokens(), positiveInput);
+            positiveOutput = recordCount(span, LangfuseAttributes.GEN_AI_USAGE_OUTPUT_TOKENS,
+                    usage.getCompletionTokens(), positiveOutput);
+            positiveTotal = recordCount(span, LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS,
+                    usage.getTotalTokens(), positiveTotal);
+        }
+
+        private static boolean recordCount(Span span, String key, Integer count, boolean hasPositive) {
+            // Keep the previous last-positive behavior while preserving explicitly zero-only counts.
+            if (count != null && (count > 0 || (count == 0 && !hasPositive))) {
+                span.setAttribute(key, count.longValue());
+            }
+            return hasPositive || (count != null && count > 0);
         }
     }
 

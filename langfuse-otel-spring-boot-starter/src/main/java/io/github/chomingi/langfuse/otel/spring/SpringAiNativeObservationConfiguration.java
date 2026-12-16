@@ -68,6 +68,7 @@ class SpringAiNativeObservationConfiguration {
                         + " in native mode; configure Langfuse capture policies instead");
             }
         }
-        return new SpringAiNativeObservationHandler(tracer, langfuseOtel);
+        return new SpringAiNativeObservationHandler(tracer, langfuseOtel,
+                environment.getProperty("langfuse.spring-ai.structured-content", Boolean.class, false));
     }
 }

@@ -362,7 +362,7 @@ class SpringAiNativeRagWorkflowTest {
         assertThat(document.path("score").asDouble()).isCloseTo(1.0, org.assertj.core.data.Offset.offset(0.0001));
     }
 
-    private static String dockerHost() {
+    static String dockerHost() {
         String host = System.getenv("LANGFUSE_HOST");
         assertThat(host).isNotNull();
         assertThat(URI.create(host).getScheme()).isEqualTo("https");
@@ -370,7 +370,7 @@ class SpringAiNativeRagWorkflowTest {
         return host;
     }
 
-    private static String dockerAuth() {
+    static String dockerAuth() {
         return "Basic " + Base64.getEncoder().encodeToString(
                 (System.getenv("LANGFUSE_PUBLIC_KEY") + ":" + System.getenv("LANGFUSE_SECRET_KEY"))
                         .getBytes(StandardCharsets.UTF_8));
@@ -739,7 +739,7 @@ class SpringAiNativeRagWorkflowTest {
     }
 
     // Spring AI 1.1 adds an Advisor convention argument without keeping the 1.0 overload.
-    private static ChatClient.Builder clientBuilder(ChatModel model, ObservationRegistry registry) {
+    static ChatClient.Builder clientBuilder(ChatModel model, ObservationRegistry registry) {
         try {
             try {
                 return (ChatClient.Builder) ChatClient.class.getMethod("builder", ChatModel.class,

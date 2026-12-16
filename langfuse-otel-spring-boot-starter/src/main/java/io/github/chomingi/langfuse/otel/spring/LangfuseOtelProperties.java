@@ -11,6 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class LangfuseOtelProperties {
 
     private String publicKey;
+    private String projectId;
     private String secretKey;
     private String host = "https://cloud.langfuse.com";
     private String serviceName = "langfuse-app";
@@ -27,6 +28,11 @@ public class LangfuseOtelProperties {
     public String getPublicKey() { return publicKey; }
     /** @param publicKey Langfuse public key */
     public void setPublicKey(String publicKey) { this.publicKey = publicKey; }
+
+    /** @return project ID for Bearer authentication, or null for Basic */
+    public String getProjectId() { return projectId; }
+    /** @param projectId project ID for Bearer authentication */
+    public void setProjectId(String projectId) { this.projectId = projectId; }
 
     /** @return the Langfuse secret key */
     public String getSecretKey() { return secretKey; }

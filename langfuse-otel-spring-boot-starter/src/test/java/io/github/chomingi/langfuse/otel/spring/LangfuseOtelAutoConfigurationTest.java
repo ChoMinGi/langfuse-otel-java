@@ -47,6 +47,46 @@ class LangfuseOtelAutoConfigurationTest {
     }
 
     @Test
+    void starterBindsStandaloneBearerProjectIdWithoutRequiringPublicKey() {
+        baseContextRunner.withPropertyValues("langfuse.otel-mode=standalone",
+                        "langfuse.project-id=fixture-project", "langfuse.secret-key=sk-fixture")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(LangfuseOtelProperties.class).getProjectId())
+                            .isEqualTo("fixture-project");
+                    assertThat(context.getBean(LangfuseOtel.class).getOpenTelemetryOwnership())
+                            .isEqualTo(LangfuseOtel.OpenTelemetryOwnership.OWNED);
+                });
+    }
+
+    @Test
+    void externalSdkDoesNotUseStandaloneBearerSettings() {
+        baseContextRunner.withBean(OpenTelemetry.class, OpenTelemetry::noop)
+                .withPropertyValues("langfuse.otel-mode=external",
+                        "langfuse.project-id=unused\r\nvalue", "langfuse.secret-key=sk-unused")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(LangfuseOtel.class).getOpenTelemetryOwnership())
+                            .isEqualTo(LangfuseOtel.OpenTelemetryOwnership.EXTERNAL);
+                });
+    }
+
+    @Test
+    void rejectsUnknownSpringAiInstrumentationAtStartup() {
+        contextRunner.withPropertyValues("langfuse.spring-ai.instrumentation=natvie").run(context ->
+                assertThat(context.getStartupFailure()).hasRootCauseMessage(
+                        "langfuse.spring-ai.instrumentation must be 'decorator' or 'native'"));
+    }
+
+    @Test
+    void acceptsExplicitDecoratorWithoutChangingLegacyBeans() {
+        contextRunner.withPropertyValues("langfuse.spring-ai.instrumentation=decorator").run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).hasSingleBean(SpringAiChatModelBeanPostProcessor.class);
+        });
+    }
+
+    @Test
     void starterCanBeDisabled() {
         contextRunner.withPropertyValues("langfuse.enabled=false")
                 .run(context -> {

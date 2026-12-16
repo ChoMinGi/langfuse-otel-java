@@ -1,8 +1,8 @@
 # Phase-0 core preflight
 
 This directory contains the phase-0 probes against `33a8926` and the subsequent A/B live read-back.
-It is not a published module. The historical decision is in [CORE-PREFLIGHT.md](../../CORE-PREFLIGHT.md);
-the implemented API and its limits are in [OBSERVATION-API.md](../../OBSERVATION-API.md).
+It is not a published module. The historical decision is in [CORE-PREFLIGHT.md](../../docs/verification/CORE-PREFLIGHT.md);
+the implemented API and its limits are in [OBSERVATION-API.md](../../docs/OBSERVATION-API.md).
 All payloads in this directory are synthetic. No model provider or existing Langfuse project is required.
 
 ## Reproduce

@@ -8,6 +8,7 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
 import io.github.chomingi.langfuse.otel.spring.TracingStreamingLangChain4jChatModel;
+import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.context.Scope;
@@ -41,8 +42,9 @@ class LangChain4jOpenAiExecutorConfigurationTest {
                     + "data: {\"id\":\"chatcmpl-test\",\"object\":\"chat.completion.chunk\","
                     + "\"created\":0,\"model\":\"gpt-4o-mini\","
                     + "\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],"
-                    + "\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,"
-                    + "\"total_tokens\":2}}\n\n"
+                    + "\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":500,"
+                    + "\"total_tokens\":1500,\"prompt_tokens_details\":{\"cached_tokens\":400},"
+                    + "\"completion_tokens_details\":{\"reasoning_tokens\":200}}}\n\n"
                     + "data: [DONE]\n\n")
             .getBytes(StandardCharsets.UTF_8);
 
@@ -87,6 +89,12 @@ class LangChain4jOpenAiExecutorConfigurationTest {
                             .singleElement()
                             .extracting(SpanData::getSpanId)
                             .isEqualTo(callbacks.completionContext.get().getSpanId()));
+            SpanData span = otel.getSpans().get(0);
+            assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.OBSERVATION_USAGE_DETAILS)))
+                    .isEqualTo("{\"input\":600,\"output\":300,\"total\":1500,"
+                            + "\"input_cached_tokens\":400,\"output_reasoning_tokens\":200}");
+            assertThat(span.getAttributes().get(AttributeKey.stringArrayKey("gen_ai.response.finish_reasons")))
+                    .containsExactly("STOP");
             assertThat(providerExecutor.getTaskCount()).isGreaterThan(tasksBeforeRequest);
             assertThat(providerExecutor.submit(
                     LangChain4jOpenAiExecutorConfigurationTest::currentThreadIsClean)

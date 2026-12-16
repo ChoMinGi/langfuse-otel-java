@@ -65,7 +65,7 @@ Drain/recovery and idle-GC time are additional to the requested measurement dura
 The runner holds an idle-sleep assertion for the Maven process on macOS. It does not prevent lid-close
 or forced suspension. The profile's existence alone is not evidence of two-hour stability; only a
 completed, clock-validated result qualifies. Current execution results are recorded in the root
-[validation document](../../OBSERVATION-VALIDATION.md).
+[validation document](../../docs/verification/OBSERVATION-VALIDATION.md).
 
 Use an uninterrupted machine. The revised harness compares wall and monotonic clocks at phase
 boundaries and once a second while waiting for workers; divergence above two seconds rejects the run.

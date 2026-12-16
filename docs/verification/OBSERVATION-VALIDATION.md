@@ -58,7 +58,7 @@ was weakened to satisfy that test.
 
 ## Actual Langfuse 4.41.0 results
 
-Pinned revision and image digests remain those recorded in the [phase-0 results](experiments/core-preflight/evidence/results.json).
+Pinned revision and image digests remain those recorded in the [phase-0 results](../../experiments/core-preflight/evidence/results.json).
 The runner checks image labels, uses disposable credentials/volumes, requires the v4 ingestion header,
 and removes its temporary environment on exit. No paid model call or hosted project is involved.
 The final container inventory confirmed the temporary project was removed and the pre-existing Langfuse stack remained running.
@@ -76,19 +76,19 @@ Disabled input/output remains null. Common metadata filters return all three row
 metadata filter selects the one tool. Missing usage stays an empty map and first-token latency remains null.
 
 Synthetic read-back rows and machine-readable results are preserved in
-[observation-api evidence](experiments/core-preflight/evidence/observation-api/results.json).
+[observation-api evidence](../../experiments/core-preflight/evidence/observation-api/results.json).
 The live run preceded the private class naming correction; the public API and recording behavior were identical.
 
 ## Phase C operational validation
 
 Checkpoint reviewed: 2026-09-24 KST. All core source hashes still match the recorded A/B verification.
 
-The new [operational harness](experiments/core-operations/README.md)
+The new [operational harness](../../experiments/core-operations/README.md)
 has five passing fault contracts: blocked queue, delayed receiver, HTTP 503, disconnected response,
 and bounded shutdown. Queue saturation produced 4,608 observations, accepted 2,560 without duplicate
 IDs, and reported exactly 2,048 drops. Failed exports were counted and fresh exports recovered.
 On 2026-09-24 all five fault tests passed again in 27.62 seconds, including the additional check that
-the batch worker exits after the blocked shutdown receiver is released. The [fresh results](experiments/core-operations/evidence/2026-09-24-faults/results.json)
+the batch worker exits after the blocked shutdown receiver is released. The [fresh results](../../experiments/core-operations/evidence/2026-09-24-faults/results.json)
 record the tested harness source hashes.
 
 The short load matrix completed all 27 combinations at concurrency 1/32/128 with no instrumentation,
@@ -101,18 +101,18 @@ three-second measurement. Additionally, wall-clock/JUnit duration (~32,943 secon
 from monotonic elapsed time (~295 seconds). Machine suspension or a clock discontinuity is possible,
 but the cause was not verified. Do not count the wall-clock gap as a long-running soak. Early thread
 growth also reflects the harness's lazily started fixed pool. Preserved results and limitations are in
-[initial-run evidence](experiments/core-operations/evidence/initial-run/provenance.json).
+[initial-run evidence](../../experiments/core-operations/evidence/initial-run/provenance.json).
 
 The revised harness prestarts its worker pool, rejects clock divergence above two seconds and phase
 overruns above five seconds, records GC activity and executed class/JAR hashes, and checks SDK/producer
 worker counts after every idle period. The previous discontinuous evidence is rejected by the summary
-validator. Its replacement [27-case matrix](experiments/core-operations/evidence/2026-09-24-guarded/matrix-clock-guarded.json)
+validator. Its replacement [27-case matrix](../../experiments/core-operations/evidence/2026-09-24-guarded/matrix-clock-guarded.json)
 passed with 243,392 measured operations in about 288 seconds overall and at most 9 ms clock divergence.
 This remains a short exploratory matrix, not a sustained baseline for every combination.
 
 The current CI-equivalent operational command passed ten tests (five faults, two async retention,
 three clock checks); the load test is explicitly skipped without opt-in.
-[Results and source hashes](experiments/core-operations/evidence/2026-09-24-guarded/contracts-results.json).
+[Results and source hashes](../../experiments/core-operations/evidence/2026-09-24-guarded/contracts-results.json).
 The retention tests confirm that cancellation does not detach an application's pending callback;
 completion releases its reference. An abandoned observation is not globally retained or auto-exported.
 
@@ -158,10 +158,10 @@ OTLP receiver, not a Langfuse server-capacity or model benchmark. The long run c
 configuration; the 27-case matrix remains exploratory, with no 30-minute result for every combination.
 No maximum-throughput claim or portable performance regression budget is derived from the offered rate.
 
-Reproducible commands are in the [harness README](experiments/core-operations/README.md).
-[Full evidence, accounting and hashes](experiments/core-operations/evidence/2026-09-24-guarded/results.json),
-[raw windows](experiments/core-operations/evidence/2026-09-24-guarded/load-soak.json),
-and [validated summary](experiments/core-operations/evidence/2026-09-24-guarded/soak-summary.json)
+Reproducible commands are in the [harness README](../../experiments/core-operations/README.md).
+[Full evidence, accounting and hashes](../../experiments/core-operations/evidence/2026-09-24-guarded/results.json),
+[raw windows](../../experiments/core-operations/evidence/2026-09-24-guarded/load-soak.json),
+and [validated summary](../../experiments/core-operations/evidence/2026-09-24-guarded/soak-summary.json)
 are preserved outside `target/`. No production source change was needed during this operational phase.
 
 ## Scope and delivery state
@@ -176,7 +176,7 @@ A separate manual `Core sustained load` workflow runs the long profile with a 18
 validates its JSON. `actionlint` and shell syntax checks passed. The evidence above predates release
 preparation: at the time it was captured, there was no commit, PR, hosted CI result or publication.
 Release 0.2.2 additionally requires hosted CI, the vulnerability gate, exact-commit Langfuse 4.41.0
-read-back, Central validation and public artifact resolution under [RELEASING.md](RELEASING.md).
+read-back, Central validation and public artifact resolution under [RELEASING.md](../../RELEASING.md).
 No community submission is included.
 
 ## Release dependency update

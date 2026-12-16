@@ -86,12 +86,12 @@ Keep that check out of your application's request path.
   Choose your own policy before recording application input or output. The default is metadata-only.
 - Each observation closes independently; `.parent(root.context())` links children without keeping
   a thread-local scope open. For async work, completion, cancellation, and errors, see
-  [the observation guide](../../OBSERVATION-API.md).
+  [the observation guide](../../docs/OBSERVATION-API.md).
 - Keep one `LangfuseOtel` instance for the application's lifetime. This short-lived CLI flushes
   and closes its owned SDK at the end. If your application already owns OTel, follow the
   [external SDK setup](../../docs/spring-boot.md#choose-the-opentelemetry-sdk).
 - When adding a manual generation around a model call, disable automatic model instrumentation
-  for that call to avoid double-counting. See [migration guidance](../../MIGRATION-0.2.md).
+  for that call to avoid double-counting. See [migration guidance](../../docs/MIGRATION-0.2.md).
 
 ## Troubleshooting
 

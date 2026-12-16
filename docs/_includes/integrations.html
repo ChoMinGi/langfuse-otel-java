@@ -1,0 +1,79 @@
+<nav class="options" aria-label="{{ t.choose }}">
+  <a href="#spring-boot">{{ t.starter }}</a>
+  <a href="#java-core">{{ t.core }}</a>
+  <a href="#external-sdk">{{ t.external }}</a>
+</nav>
+<div class="integration" id="spring-boot">
+  <h3>{{ t.starter }}</h3>
+  <p>{{ t.springnotes }}</p>
+  <div class="snippet">
+    <div class="bar">pom.xml</div>
+    <pre tabindex="0"><code>&lt;dependency&gt;
+    &lt;groupId&gt;io.github.chomingi&lt;/groupId&gt;
+    &lt;artifactId&gt;<span>langfuse-otel-spring-boot-starter</span>&lt;/artifactId&gt;
+    &lt;version&gt;<span>{{ site.release }}</span>&lt;/version&gt;
+&lt;/dependency&gt;</code></pre>
+  </div>
+  <div class="snippet">
+    <div class="bar">application.yml</div>
+    <pre tabindex="0"><code><span>langfuse:</span>
+  otel-mode: standalone
+  public-key: ${LANGFUSE_PUBLIC_KEY}
+  secret-key: ${LANGFUSE_SECRET_KEY}
+  host: ${LANGFUSE_HOST}</code></pre>
+  </div>
+  <p>{{ t.springcheck }}</p>
+  <div class="links">
+    <a href="{{ site.project }}/blob/{{ ref }}/docs/spring-boot.md#what-gets-traced">{{ t.springlink }}</a>
+    <a href="{{ site.project }}/blob/{{ ref }}/SECURITY.md#spring-62-web-framework-limitations">{{ t.webnote }}</a>
+  </div>
+</div>
+<div class="integration" id="java-core">
+  <h3>{{ t.core }}</h3>
+  <p>{{ t.corenotes }}</p>
+  <div class="snippet">
+    <div class="bar">pom.xml</div>
+    <pre tabindex="0"><code>&lt;dependency&gt;
+    &lt;groupId&gt;io.github.chomingi&lt;/groupId&gt;
+    &lt;artifactId&gt;<span>langfuse-otel-core</span>&lt;/artifactId&gt;
+    &lt;version&gt;<span>{{ site.release }}</span>&lt;/version&gt;
+&lt;/dependency&gt;</code></pre>
+  </div>
+  <div class="snippet">
+    <div class="bar">{{ t.client }} / Java</div>
+    <pre tabindex="0"><code><span>try</span> (<span>var</span> observation = langfuse.observation("chat", ObservationType.GENERATION).start();
+     <span>var</span> scope = observation.makeCurrent()) {
+    <span>try</span> {
+        observation.input(prompt);
+        <span>var</span> response = model.call(prompt);
+        observation.output(response);
+    } <span>catch</span> (RuntimeException | Error failure) {
+        observation.fail(failure);
+        <span>throw</span> failure;
+    }
+}</code></pre>
+  </div>
+  <div class="links">
+    <a href="{{ site.project }}/blob/{{ ref }}/examples/first-trace/src/main/java/com/example/FirstTrace.java">{{ t.samplejava }}</a>
+    <a href="{{ site.project }}/blob/{{ ref }}/docs/OBSERVATION-API.md#asynchronous-work">{{ t.corelink }}</a>
+  </div>
+  <p>{{ t.corecheck }}</p>
+</div>
+<div class="integration" id="external-sdk">
+  <h3>{{ t.external }}</h3>
+  <p>{{ t.extnotes }}</p>
+  <p>{{ t.extspring }}</p>
+  <div class="snippet">
+    <div class="bar">application.yml</div>
+    <pre tabindex="0"><code><span>langfuse:</span>
+  otel-mode: external</code></pre>
+  </div>
+  <p>{{ t.extjava }}</p>
+  <div class="snippet">
+    <div class="bar">{{ t.client }} / Java</div>
+    <pre tabindex="0"><code>LangfuseOtel langfuse = LangfuseOtel.<span>externalBuilder</span>(openTelemetry).build();</code></pre>
+  </div>
+  <div class="links">
+    <a href="{{ site.project }}/blob/{{ ref }}/docs/spring-boot.md#choose-the-opentelemetry-sdk">{{ t.extlink }}</a>
+  </div>
+</div>

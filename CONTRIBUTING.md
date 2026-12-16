@@ -2,6 +2,20 @@
 
 Bug reports, installation feedback, documentation fixes, and code contributions are welcome.
 
+## Where to start
+
+- Ask in [Q&A](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a) or
+  [suggest an idea](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/ideas). English and Korean are both welcome.
+- Try the [first trace](https://chomingi.github.io/langfuse-otel-java/#first-trace) and
+  [tell us how it went](https://github.com/ChoMinGi/langfuse-otel-java/issues/new?template=first_trace_feedback.yml).
+- Browse [good first issues](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
+  or the [roadmap](ROADMAP.md). If the scope is unclear, ask on the issue.
+- Follow our [code of conduct](CODE_OF_CONDUCT.md). Use the [security policy](SECURITY.md)
+  for private vulnerability reports.
+
+For a documentation-only change, preview the edited pages and check the links.
+For a change in behavior, add a focused test and run the applicable checks below.
+
 ## Development setup
 
 Use Java 17 or newer. The Maven Wrapper pins the Maven version used by CI, so a system Maven
@@ -71,6 +85,24 @@ The quality profile adds static analysis, dependency-license checks, and a Cyclo
   -Dmaven.javadoc.skip=true clean verify
 ```
 
+The starter excludes the redundant `aopalliance:aopalliance:1.0` JAR from the optional
+`micrometer-tracing-bridge-otel → micrometer-tracing → aopalliance` dependency chain.
+Its required `spring-boot-starter-aop → spring-aop` dependency already provides
+`org.aopalliance`, including `MethodInvocation` used by Micrometer's annotation support
+and the interceptor interfaces used by this starter. The
+[AOP Alliance project](https://aopalliance.sourceforge.net/) and
+[published POM](https://repo.maven.apache.org/maven2/aopalliance/aopalliance/1.0/aopalliance-1.0.pom)
+identify the standalone artifact as Public Domain, not CC0. The exclusion removes a duplicate
+JAR from dependency resolution; it does not add a license alias, change the allowlist,
+or suppress a vulnerability finding.
+
+To verify that Spring AOP remains and the standalone JAR is absent from the reactor:
+
+```bash
+./mvnw -B -ntp -Pquality dependency:tree -Dverbose \
+  -Dincludes=io.micrometer:micrometer-tracing-bridge-otel,io.micrometer:micrometer-tracing,aopalliance:aopalliance,org.springframework:spring-aop
+```
+
 Live integration tests require Langfuse credentials:
 
 ```bash
@@ -117,7 +149,7 @@ The current Boot 3 adapter line uses tracing decorators and type-preserving Spri
 
 Streaming adapters create state per subscription or invocation and use raw OpenTelemetry spans
 with short-lived scopes at callback boundaries. See the
-[asynchronous lifecycle design](DESIGN.md#asynchronous-observation-and-context-lifecycle).
+[asynchronous lifecycle design](docs/DESIGN.md#asynchronous-observation-and-context-lifecycle).
 
 ## Releasing
 

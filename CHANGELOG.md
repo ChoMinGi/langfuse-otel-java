@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+Target: `0.2.4`. Current published version: `0.2.3`.
+
+### Added
+
+- Opt-in Spring AI Native Observation Adapter reuses existing spans and preserves the application's SDK ownership and trace hierarchy ([#46](https://github.com/ChoMinGi/langfuse-otel-java/pull/46)). Standalone OTLP also supports Bearer with Project ID; Basic remains the default.
+- Application-managed Spring AI tool rounds can correlate verified provider Tool Call IDs without taking over execution ([#47](https://github.com/ChoMinGi/langfuse-otel-java/pull/47)). Native RAG reuses the query span as a Langfuse `RETRIEVER` ([#57](https://github.com/ChoMinGi/langfuse-otel-java/pull/57)).
+- Rich model telemetry separates requested and returned models, preserves verified OpenAI cached and reasoning token breakdowns without adding them twice, and supports opt-in structured native messages ([#58](https://github.com/ChoMinGi/langfuse-otel-java/pull/58)). See the [validation guide](docs/rich-model-telemetry.md) for supported paths and limits.
+
+### Fixed
+
+- Keep missing usage distinct from an explicit zero and preserve the default requested model when call options omit it.
+- Prevent managed native ChatClient telemetry from exporting the raw conversation ID without changing ChatMemory or explicitly configured Langfuse identity. Content capture stays off by default.
+
+### Build and CI
+
+- Verify and reuse a shared Maven distribution and isolate task/version dependency caches ([#60](https://github.com/ChoMinGi/langfuse-otel-java/pull/60)). Supply-chain and framework read-back checks remain in CI.
+
+### Known limits
+
+- Spring AI 1.x's internal tool loop can report cumulative usage on a later model observation. The adapter does not subtract or estimate usage; totals across those observations may overcount. Use the [application-managed recipe](docs/native-tool-observability.md) for verified per-round reporting.
+- Native first-token timing and broader streaming lifecycle coverage are P1-4 work. The synthetic Langfuse cost read-back is not a provider billing comparison.
+
 ## [0.2.3] - 2026-10-18
 
 ### Fixed

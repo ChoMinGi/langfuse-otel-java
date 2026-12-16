@@ -3,21 +3,29 @@
 The current release is **0.2.3**. Development is on `0.2.4-SNAPSHOT`.
 The 0.2.x line remains production preview for Spring Boot 3 and Spring AI 1.
 
-## In review
+## On main for 0.2.4 (unreleased)
 
-These changes are drafts. Neither is part of 0.2.3. Follow the linked pull requests
-for the latest implementation and test results.
-
-| Work | What to verify |
+| Work | What landed |
 | --- | --- |
-| [Reuse Spring AI observations](https://github.com/ChoMinGi/langfuse-otel-java/pull/46) | A single model call should produce one generation when the application already exports Spring AI spans. Check context, capture settings, and redaction. |
-| [Trace tool workflows](https://github.com/ChoMinGi/langfuse-otel-java/pull/47) | In a loop managed by the application, correlate tool calls with their model requests without changing how the tools run. Check retries, parallel calls, and direct returns. |
+| [Native Observation Adapter](https://github.com/ChoMinGi/langfuse-otel-java/pull/46) | Opt-in reuse of Spring AI spans, with Langfuse metadata and capture controls. |
+| [Tool Calling](https://github.com/ChoMinGi/langfuse-otel-java/pull/47) | Trace application-managed tool rounds with verified provider IDs without taking over execution. |
+| [RAG](https://github.com/ChoMinGi/langfuse-otel-java/pull/57) | Map verified search observations to `RETRIEVER` without a second search span. |
+| [Rich Model Telemetry](https://github.com/ChoMinGi/langfuse-otel-java/pull/58) | Distinguish request and response models, preserve verified token details, and opt in to structured native messages. |
+| [CI hardening](https://github.com/ChoMinGi/langfuse-otel-java/pull/60) | Verify and share the Maven distribution; isolate and reuse dependency caches without lowering test gates. |
 
-The second draft builds on the first. Token counts in Spring AI’s internal tool loop
-are a separate question. In one [reproduction](https://github.com/ChoMinGi/langfuse-otel-java/blob/71104b6f6b641d30fa77645faf9bff3f441693a6/docs/native-tool-usage-upstream-repro.md),
-the second observation included usage from the first round. If you have comparable
-numbers, join [the discussion about token totals](https://github.com/ChoMinGi/langfuse-otel-java/discussions/55).
-Please share counts and versions only, without prompts, keys, or customer data.
+See the [changelog](CHANGELOG.md#unreleased) and [0.2.4 readiness record](RELEASE-PREP-0.2.4.md).
+Spring AI 1.x's [internal tool-loop usage limitation](README.md#native-spring-ai-observation-opt-in-unreleased)
+remains: the adapter does not infer per-call values from upstream cumulative usage.
+
+## Next: Streaming Observability (P1-4)
+
+- Separate first chunk from the first actual response token, and measure native-mode timing only
+  where both boundaries can be observed.
+- Verify completion, error, cancellation, timeout, retry, and resubscription without double-counting
+  usage or leaving spans open.
+- Check parent context, streaming tools, concurrent and long-lived streams, and memory overhead.
+- Keep application execution and retry policy unchanged. Existing Decorator timing is not evidence
+  of equivalent Native behavior.
 
 ## Where you can help
 
@@ -46,14 +54,15 @@ All four releases are on Maven Central. Current API compatibility checks use 0.2
 The remaining Boot 3 web-framework limitations are documented in
 [SECURITY.md](SECURITY.md#spring-62-web-framework-limitations).
 
-## Spring Boot 4 adapter line — deferred
+## Later: Framework Compatibility (P1-5)
 
 - Keep the current Maven coordinates and move the starter to Spring Boot 4 and Spring AI 2.
 - Keep one framework generation per starter release. The core module remains framework-neutral.
 - Prefer Spring AI observation hooks and LangChain4j listener/context hooks where they provide equivalent coverage.
 
-This work has no release date yet. Existing automatic instrumentation and its framework CI remain
-supported in 0.2.x.
+Validate the Spring Framework 7 / Spring Boot 4 / Spring AI 2 combination and LangChain4j hook
+coverage before claiming support. Keep compatibility checks for supported 0.2.x versions.
+There is no release date for the new adapter line.
 
 ## Before 1.0 RC
 

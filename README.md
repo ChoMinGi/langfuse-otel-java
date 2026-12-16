@@ -22,6 +22,10 @@ trace and see token counts when the provider reports them.
 Spring Boot 3 and supports Spring AI 1 and LangChain4j. Check [compatibility](#compatibility) before installing.
 The observation API and automatic instrumentation leave input and output capture off by default.
 
+This branch also contains the **unreleased `0.2.4-SNAPSHOT`**: an opt-in Spring AI native adapter,
+Tool Calling and RAG tracing, and richer model telemetry. The Maven examples below still use the
+published `0.2.3`; see [Unreleased in the changelog](CHANGELOG.md#unreleased) for the differences.
+
 ## Quick start
 
 ### Your first trace (Java 11+, no model API key)
@@ -176,6 +180,10 @@ For application-managed Spring AI tool loops, the [native tool workflow guide](d
 shows how to correlate provider tool IDs without changing the trace hierarchy. Disable Spring AI's internal tool
 execution for this recipe so each model round reports its own usage rather than cumulative usage.
 
+For Spring AI RAG, the native adapter reuses the existing query observation as a Langfuse
+`RETRIEVER` rather than creating another search span. The [RAG verification guide](docs/native-rag-observability.md)
+covers the capture defaults, empty results, failures, and a workflow that combines RAG and tools.
+
 The [rich model telemetry guide](docs/rich-model-telemetry.md) explains separate request and response
 models, tested usage breakdowns, and the opt-in native structured message format. Input and output
 capture remain off by default.
@@ -220,7 +228,7 @@ The [observation guide](OBSERVATION-API.md#prompt-versioning-with-the-legacy-api
 | LangChain4j | 1.0.0 / 1.18.0 |
 | langfuse-java | 0.2.0, optional prompt client |
 | Langfuse Cloud | OTLP v4 ingestion and Observations API v2 |
-| Langfuse self-hosted | OTLP requires v3.22.0+; API v2 read-back requires v4 and is tested with 4.41.0 |
+| Langfuse self-hosted | OTLP requires v3.22.0+; API v2 read-back requires v4. Snapshot CI tests Core on 4.41.0 and the framework on 4.97.0. |
 
 Framework consumer tests exercise chat calls in non-web Boot applications. Adapter tests also cover
 streaming, embeddings, and images. See [test coverage](docs/spring-boot.md#test-coverage) for the
@@ -255,7 +263,7 @@ Please leave out keys, private prompts, and customer data.
 
 For a first PR, pick a [good first issue](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
 or browse [requests for help](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22).
-The [roadmap](ROADMAP.md) lists work in review and ways to help.
+The [roadmap](ROADMAP.md) lists work on `main`, what is next, and ways to help.
 Read the [contributing guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md).
 Please open an issue before starting a new feature.
 

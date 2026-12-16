@@ -55,7 +55,7 @@ yourself or install a span processor when building your SDK.
 
 ### Standalone OTLP authentication
 
-Basic uses `langfuse.public-key` and `langfuse.secret-key` as before. Bearer is not in the published 0.2.3 artifact and requires
+Basic uses `langfuse.public-key` and `langfuse.secret-key` as before. Bearer is supported starting with 0.2.4 and requires
 `langfuse.project-id` and `langfuse.secret-key` instead. The two forms are mutually exclusive;
 the exporter sends `langfuse-project-id` only with Bearer and never falls back between forms.
 A wrong header is not proof of rejection. Langfuse 4.97.0 routes a project-bound key to
@@ -66,7 +66,7 @@ The external SDK remains responsible for its own authentication.
 
 ## Opt in to native Spring AI Observation tracing
 
-This mode is unreleased; the published 0.2.3 starter does not include it.
+This mode is available starting with starter version 0.2.4.
 
 Use this mode when a Boot application already sends Spring AI Micrometer observations through its own
 OpenTelemetry SDK. This is not an exporter. Keep Actuator observation auto-configuration, the

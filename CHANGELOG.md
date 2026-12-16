@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-Target: `0.2.4`. Current published version: `0.2.3`.
+## [0.2.4] - 2026-12-16
 
 ### Added
 
@@ -18,6 +18,10 @@ Target: `0.2.4`. Current published version: `0.2.3`.
 ### Build and CI
 
 - Verify and reuse a shared Maven distribution and isolate task/version dependency caches ([#60](https://github.com/ChoMinGi/langfuse-otel-java/pull/60)). Supply-chain and framework read-back checks remain in CI.
+
+### Documentation
+
+- Added Gradle Kotlin DSL installation snippets for Core and the starter ([#63](https://github.com/ChoMinGi/langfuse-otel-java/pull/63)).
 
 ### Known limits
 

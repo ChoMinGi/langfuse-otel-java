@@ -1,9 +1,9 @@
 # Roadmap
 
-The current release is **0.2.3**. Development is on `0.2.4-SNAPSHOT`.
+For the latest published version, see [Maven Central](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core).
 The 0.2.x line remains production preview for Spring Boot 3 and Spring AI 1.
 
-## On main for 0.2.4 (unreleased)
+## Included in 0.2.4
 
 | Work | What landed |
 | --- | --- |
@@ -13,8 +13,8 @@ The 0.2.x line remains production preview for Spring Boot 3 and Spring AI 1.
 | [Rich Model Telemetry](https://github.com/ChoMinGi/langfuse-otel-java/pull/58) | Distinguish request and response models, preserve verified token details, and opt in to structured native messages. |
 | [CI hardening](https://github.com/ChoMinGi/langfuse-otel-java/pull/60) | Verify and share the Maven distribution; isolate and reuse dependency caches without lowering test gates. |
 
-See the [changelog](CHANGELOG.md#unreleased) and [0.2.4 readiness record](docs/verification/RELEASE-PREP-0.2.4.md).
-Spring AI 1.x's [internal tool-loop usage limitation](README.md#native-spring-ai-observation-opt-in-unreleased)
+See the [changelog](CHANGELOG.md#024) and [0.2.4 readiness record](docs/verification/RELEASE-PREP-0.2.4.md).
+Spring AI 1.x's [internal tool-loop usage limitation](README.md#native-spring-ai-observation-opt-in)
 remains: the adapter does not infer per-call values from upstream cumulative usage.
 
 ## Next: Streaming Observability (P1-4)

@@ -18,13 +18,12 @@ trace and see token counts when the provider reports them.
 | A provider SDK or your own async code | [Java core](#standalone-no-spring) for explicit tool and model observations |
 | An existing OpenTelemetry SDK | [External mode](#existing-opentelemetry-sdk) with your own exporter |
 
-[**0.2.3**](https://github.com/ChoMinGi/langfuse-otel-java/releases/tag/v0.2.3) is a production preview. The starter targets
+**0.2.4** is a production preview. The starter targets
 Spring Boot 3 and supports Spring AI 1 and LangChain4j. Check [compatibility](#compatibility) before installing.
 The observation API and automatic instrumentation leave input and output capture off by default.
 
-This branch also contains the **unreleased `0.2.4-SNAPSHOT`**: an opt-in Spring AI native adapter,
-Tool Calling and RAG tracing, and richer model telemetry. The Maven examples below still use the
-published `0.2.3`; see [Unreleased in the changelog](CHANGELOG.md#unreleased) for the differences.
+Version 0.2.4 adds an opt-in Spring AI native adapter, Tool Calling and RAG tracing, and richer model
+telemetry. The coordinates below target 0.2.4; check [Maven Central](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core) for availability before installing. See the [changelog](CHANGELOG.md#024) for scope and limits.
 
 ## Quick start
 
@@ -80,7 +79,7 @@ Add the starter alongside your existing Spring AI or LangChain4j provider depend
 <dependency>
     <groupId>io.github.chomingi</groupId>
     <artifactId>langfuse-otel-spring-boot-starter</artifactId>
-    <version>0.2.3</version>
+    <version>0.2.4</version>
 </dependency>
 ```
 
@@ -91,7 +90,7 @@ Or with Gradle (Kotlin DSL):
 repositories { mavenCentral() }
 
 dependencies {
-    implementation("io.github.chomingi:langfuse-otel-spring-boot-starter:0.2.3")
+    implementation("io.github.chomingi:langfuse-otel-spring-boot-starter:0.2.4")
 }
 ```
 
@@ -124,7 +123,7 @@ also need to review the [Spring 6.2 limitations](SECURITY.md#spring-62-web-frame
 <dependency>
     <groupId>io.github.chomingi</groupId>
     <artifactId>langfuse-otel-core</artifactId>
-    <version>0.2.3</version>
+    <version>0.2.4</version>
 </dependency>
 ```
 
@@ -133,7 +132,7 @@ Or with Gradle (Kotlin DSL):
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("io.github.chomingi:langfuse-otel-core:0.2.3")
+    implementation("io.github.chomingi:langfuse-otel-core:0.2.4")
 }
 ```
 
@@ -172,7 +171,7 @@ Your SDK or Collector must export to Langfuse; the library leaves its flush and 
 The [SDK setup guide](docs/spring-boot.md#choose-the-opentelemetry-sdk) covers bean selection,
 the OTLP endpoint, and authentication headers.
 
-### Native Spring AI Observation (opt-in, unreleased)
+### Native Spring AI Observation (opt-in)
 
 If Spring AI already emits Micrometer observations through your OpenTelemetry SDK, set
 `langfuse.otel-mode=external` and `langfuse.spring-ai.instrumentation=native`. Keep the Boot
@@ -209,7 +208,7 @@ models, tested usage breakdowns, and the opt-in native structured message format
 capture remain off by default.
 
 For the **standalone** exporter, Basic is still the default (public + secret key). To use
-Bearer instead (unreleased; not available in 0.2.3), pass `.projectId(projectId).secretKey(secretKey)` or set
+Bearer instead (available in 0.2.4 and later), pass `.projectId(projectId).secretKey(secretKey)` or set
 `langfuse.project-id` and `langfuse.secret-key`; omit the public key. External mode
 continues to use the application's exporter settings.
 
@@ -248,11 +247,11 @@ The [observation guide](docs/OBSERVATION-API.md#prompt-versioning-with-the-legac
 | LangChain4j | 1.0.0 / 1.18.0 |
 | langfuse-java | 0.2.0, optional prompt client |
 | Langfuse Cloud | OTLP v4 ingestion and Observations API v2 |
-| Langfuse self-hosted | OTLP requires v3.22.0+; API v2 read-back requires v4. Snapshot CI tests Core on 4.41.0 and the framework on 4.97.0. |
+| Langfuse self-hosted | OTLP requires v3.22.0+; API v2 read-back requires v4. CI tests Core on 4.41.0 and the framework on 4.97.0. |
 
 Framework consumer tests exercise chat calls in non-web Boot applications. Adapter tests also cover
 streaming, embeddings, and images. See [test coverage](docs/spring-boot.md#test-coverage) for the
-scope and [release verification](docs/verification/RELEASE-0.2.3.md) for the published artifacts.
+scope and [release verification](docs/verification/RELEASE-PREP-0.2.4.md) for the 0.2.4 verification scope.
 
 ## Production-preview limitations
 

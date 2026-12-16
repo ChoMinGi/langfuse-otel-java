@@ -10,12 +10,16 @@ import io.micrometer.tracing.otel.bridge.OtelSpan;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.context.Context;
 import org.springframework.ai.chat.observation.ChatModelObservationContext;
+import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import io.opentelemetry.api.common.AttributeKey;
 import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.embedding.observation.EmbeddingModelObservationContext;
 import org.springframework.ai.image.observation.ImageModelObservationContext;
 import org.springframework.ai.tool.observation.ToolCallingObservationContext;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.StringJoiner;
 
@@ -25,6 +29,8 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
     private static final String[] RAW_CONTENT_KEYS = {
         "gen_ai.prompt", "gen_ai.completion", "gen_ai.input.messages", "gen_ai.output.messages",
         "gen_ai.system_instructions", "gen_ai.tool.call.arguments", "gen_ai.tool.call.result",
+        "spring.ai.tool.call.arguments", "spring.ai.tool.call.result",
+        "spring.ai.tool.definition.description", "spring.ai.tool.definition.schema",
         LangfuseAttributes.OBSERVATION_INPUT, LangfuseAttributes.OBSERVATION_OUTPUT,
         LangfuseAttributes.TRACE_INPUT, LangfuseAttributes.TRACE_OUTPUT,
         LangfuseAttributes.OBSERVATION_STATUS_MESSAGE
@@ -50,6 +56,16 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
         LangfuseContext.applyFrom(span, Context.current());
         span.setAttribute(LangfuseAttributes.OBSERVATION_TYPE,
                 context instanceof ToolCallingObservationContext ? "tool" : "generation");
+        if (context instanceof ToolCallingObservationContext tool) {
+            try {
+                String name = tool.getToolDefinition().name();
+                if (SpringAiToolObservability.isIdentifier(name)) {
+                    span.setAttribute("gen_ai.tool.name", name);
+                }
+            } catch (RuntimeException ignored) {
+                // Tool identification cannot prevent the framework from running a tool.
+            }
+        }
     }
 
     @Override
@@ -66,6 +82,11 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
             Span span = span(context);
             if (context instanceof ChatModelObservationContext chat) {
                 var response = chat.getResponse();
+                try {
+                    recordToolLinks(span, chat);
+                } catch (RuntimeException ignored) {
+                    // Keep legacy model telemetry if a provider supplies incomplete tool metadata.
+                }
                 var metadata = response == null ? null : response.getMetadata();
                 if (metadata != null) {
                     String model = metadata.getModel();
@@ -86,6 +107,10 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
                     }
                 }
             } else if (context instanceof ToolCallingObservationContext tool) {
+                String id = SpringAiToolObservability.toolCallId(tool);
+                if (id != null) {
+                    span.setAttribute("gen_ai.tool.call.id", id);
+                }
                 langfuse.recordInput(span, tool.getToolCallArguments());
                 if (context.getError() == null) {
                     langfuse.recordOutput(span, tool.getToolCallResult());
@@ -102,6 +127,33 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
             InstrumentationFailureSupport.rethrowIfFatal(failure);
         } finally {
             super.onStop(context);
+        }
+    }
+
+    private static void recordToolLinks(Span span, ChatModelObservationContext chat) {
+        var response = chat.getResponse();
+        if (response != null) {
+            var requested = response.getResults().stream().flatMap(g -> g.getOutput().getToolCalls().stream())
+                    .map(ToolCall::id).filter(SpringAiToolObservability::isIdentifier).distinct().toList();
+            if (!requested.isEmpty()) {
+                span.setAttribute(AttributeKey.stringArrayKey("spring_ai.langfuse.tool.request.ids"), requested);
+            }
+        }
+        var instructions = chat.getRequest().getInstructions();
+        var received = new LinkedHashSet<String>();
+        int start = instructions.size();
+        while (start > 0 && instructions.get(start - 1) instanceof ToolResponseMessage) {
+            start--;
+        }
+        for (var message : instructions.subList(start, instructions.size())) {
+            for (var toolResponse : ((ToolResponseMessage) message).getResponses()) {
+                if (SpringAiToolObservability.isIdentifier(toolResponse.id())) {
+                    received.add(toolResponse.id());
+                }
+            }
+        }
+        if (!received.isEmpty()) {
+            span.setAttribute(AttributeKey.stringArrayKey("spring_ai.langfuse.tool.response.ids"), List.copyOf(received));
         }
     }
 

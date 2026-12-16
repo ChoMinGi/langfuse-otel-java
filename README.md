@@ -172,6 +172,10 @@ Spring AI can report cumulative usage on a later model observation. The native a
 avoids duplicate spans but does not correct those usage values. Summing them across
 model observations can overcount tokens ([synthetic reproduction: 34 reported vs. 26 actual](https://github.com/ChoMinGi/langfuse-otel-java/blob/71104b6f6b641d30fa77645faf9bff3f441693a6/docs/native-tool-usage-upstream-repro.md)).
 
+For application-managed Spring AI tool loops, the [native tool workflow guide](docs/native-tool-observability.md)
+shows how to correlate provider tool IDs without changing the trace hierarchy. Disable Spring AI's internal tool
+execution for this recipe so each model round reports its own usage rather than cumulative usage.
+
 For the **standalone** exporter, Basic is still the default (public + secret key). To use
 Bearer instead (unreleased; not available in 0.2.3), pass `.projectId(projectId).secretKey(secretKey)` or set
 `langfuse.project-id` and `langfuse.secret-key`; omit the public key. External mode

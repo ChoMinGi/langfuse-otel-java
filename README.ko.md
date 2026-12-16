@@ -12,7 +12,7 @@ OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토
 | 사용 환경 | 시작하는 방법 |
 | --- | --- |
 | Spring Boot에서 Spring AI나 LangChain4j 사용 | [스타터를 추가](README.md#spring-boot-dedicated-exporter-quick-start)하면 지원하는 모델 빈의 호출이 자동으로 기록돼요. |
-| 모델 API를 직접 호출하거나 비동기로 처리 | [Java 코어](OBSERVATION-API.md)로 각 호출의 시작과 종료를 지정하고 부모 요청에 연결할 수 있어요. |
+| 모델 API를 직접 호출하거나 비동기로 처리 | [Java 코어](docs/OBSERVATION-API.md)로 각 호출의 시작과 종료를 지정하고 부모 요청에 연결할 수 있어요. |
 | 이미 OpenTelemetry SDK를 사용 중인 서비스 | [외부 SDK 설정](docs/spring-boot.md#choose-the-opentelemetry-sdk)으로 기존 SDK를 재사용할 수 있어요. SDK나 Collector에서 Langfuse로 전송하도록 설정해 주세요. |
 
 코어는 Java 11 이상, 스타터는 Java 17 이상에서 사용할 수 있어요.

@@ -13,7 +13,7 @@ The 0.2.x line remains production preview for Spring Boot 3 and Spring AI 1.
 | [Rich Model Telemetry](https://github.com/ChoMinGi/langfuse-otel-java/pull/58) | Distinguish request and response models, preserve verified token details, and opt in to structured native messages. |
 | [CI hardening](https://github.com/ChoMinGi/langfuse-otel-java/pull/60) | Verify and share the Maven distribution; isolate and reuse dependency caches without lowering test gates. |
 
-See the [changelog](CHANGELOG.md#unreleased) and [0.2.4 readiness record](RELEASE-PREP-0.2.4.md).
+See the [changelog](CHANGELOG.md#unreleased) and [0.2.4 readiness record](docs/verification/RELEASE-PREP-0.2.4.md).
 Spring AI 1.x's [internal tool-loop usage limitation](README.md#native-spring-ai-observation-opt-in-unreleased)
 remains: the adapter does not infer per-call values from upstream cumulative usage.
 
@@ -46,9 +46,9 @@ For setup and pull requests, see the [contributing guide](CONTRIBUTING.md).
 | Version | Main changes | Details |
 | --- | --- | --- |
 | 0.2.0 | SDK ownership, capture policies, async adapters, and health reporting | [Changelog](CHANGELOG.md) |
-| 0.2.1 | JDK proxy annotations, sampling fixes, and dependency updates | [Stabilization record](STABILIZATION-0.2.1.md) |
-| 0.2.2 | Explicit observations with independent span/scope lifetimes | [API guide](OBSERVATION-API.md), [release record](RELEASE-0.2.2.md) |
-| 0.2.3 | Jackson update and narrower optional web dependencies | [Release record](RELEASE-0.2.3.md) |
+| 0.2.1 | JDK proxy annotations, sampling fixes, and dependency updates | [Stabilization record](docs/verification/STABILIZATION-0.2.1.md) |
+| 0.2.2 | Explicit observations with independent span/scope lifetimes | [API guide](docs/OBSERVATION-API.md), [release record](docs/verification/RELEASE-0.2.2.md) |
+| 0.2.3 | Jackson update and narrower optional web dependencies | [Release record](docs/verification/RELEASE-0.2.3.md) |
 
 All four releases are on Maven Central. Current API compatibility checks use 0.2.3 as the baseline.
 The remaining Boot 3 web-framework limitations are documented in
@@ -67,7 +67,7 @@ There is no release date for the new adapter line.
 ## Before 1.0 RC
 
 - Test outages, queue saturation, shutdown, and sustained load across more deployment/framework
-  combinations. The [current load results](OBSERVATION-VALIDATION.md) cover one owned-core configuration.
+  combinations. The [current load results](docs/verification/OBSERVATION-VALIDATION.md) cover one owned-core configuration.
 - Add Spring AOT/GraalVM runtime hints and native-image tests before supporting native builds.
 - Freeze the supported Java and framework matrix.
 - Complete a threat model and external security review.

@@ -1,6 +1,6 @@
 # 코어 집중 개발 선행 검증 결과
 
-이 문서는 구현 이전의 phase-0 기록이다. 이후 구현의 API와 검증 범위는 [OBSERVATION-API.md](OBSERVATION-API.md)를 참고한다.
+이 문서는 구현 이전의 phase-0 기록이다. 이후 구현의 API와 검증 범위는 [OBSERVATION-API.md](../OBSERVATION-API.md)를 참고한다.
 
 검증일: 2026-09-22~23 KST. 기준: main `33a8926b30d3aac4bb2a42e577146d396a5e69ff`,
 core/starter `0.2.2-SNAPSHOT`, OpenTelemetry `1.62.0`.
@@ -29,10 +29,10 @@ starter의 skip 2개는 기존 LangChain4j 1.18 취소 기능 조건부 테스�
 `reentrantCancellationDoesNotDeadlockOnProviderTerminalAcknowledgement`를 현재 기본 의존성 조합에서는 실행하지 않았다.
 따라서 이번 실행으로 해당 버전의 취소 동작까지 검증했다고 주장하지 않는다.
 
-재현 명령과 예제는 [실험 디렉터리](experiments/core-preflight/README.md)에 있다.
-기계 판독 요약은 [results.json](experiments/core-preflight/evidence/results.json),
-합성 데이터의 실제 API 응답은 [본문 수집 활성화](experiments/core-preflight/evidence/live-v4-true.json)와
-[metadata-only](experiments/core-preflight/evidence/live-v4-false.json)에 보관했다.
+재현 명령과 예제는 [실험 디렉터리](../../experiments/core-preflight/README.md)에 있다.
+기계 판독 요약은 [results.json](../../experiments/core-preflight/evidence/results.json),
+합성 데이터의 실제 API 응답은 [본문 수집 활성화](../../experiments/core-preflight/evidence/live-v4-true.json)와
+[metadata-only](../../experiments/core-preflight/evidence/live-v4-false.json)에 보관했다.
 
 첫 live 검증에서는 응답의 선택적 `meta.cursor`가 생략된 경우를 검증 코드가 잘못 거부했다.
 공식 명세의 “생략 시 마지막 페이지” 의미를 반영한 뒤 재실행했다.
@@ -41,7 +41,7 @@ starter의 skip 2개는 기존 LangChain4j 1.18 취소 기능 조건부 테스�
 
 ## 2. 기존 helper로 충분한 부분과 부족한 부분
 
-[RawOtelExamples.java](experiments/core-preflight/src/main/java/preflight/RawOtelExamples.java)는 공개 API만 사용하는
+[RawOtelExamples.java](../../experiments/core-preflight/src/main/java/preflight/RawOtelExamples.java)는 공개 API만 사용하는
 컴파일 가능한 동기·비동기 예제다. `getTracer()`, `recordInput/Output/Exception`, `LangfuseContext.applyTo()`를 사용한다.
 외부 SDK 생성·sampler·processor·shutdown은 소비자 테스트에서 애플리케이션이 소유한다.
 
@@ -68,7 +68,7 @@ fatal 시험은 실제 메모리 고갈을 발생시키지 않고 테스트 전�
 이 상태에서 구 trace setter를 호출하면 나중에 읽은 snapshot도 달라진다.
 또한 span에 다른 snapshot을 나중에 덧씌우는 방식은 생략한 이전 metadata를 제거하지 못한다.
 
-[CorePreflightSnapshotBoundaryTest](langfuse-otel-core/src/test/java/io/github/chomingi/langfuse/otel/CorePreflightSnapshotBoundaryTest.java)에서
+[CorePreflightSnapshotBoundaryTest](../../langfuse-otel-core/src/test/java/io/github/chomingi/langfuse/otel/CorePreflightSnapshotBoundaryTest.java)에서
 **기존 carrier를 새 snapshot으로 생성한 뒤 freeze하여 부모 Context에 저장하는 테스트 전용 경계**를 시험했다.
 전역 resolver 수정 없이 다음을 확인했다.
 
@@ -94,7 +94,7 @@ fatal 시험은 실제 메모리 고갈을 발생시키지 않고 테스트 전�
 
 ## 4. 자동·수동 계측과 비동기 의미
 
-[CorePreflightMixingTest](langfuse-otel-spring-boot-starter/src/test/java/io/github/chomingi/langfuse/otel/spring/CorePreflightMixingTest.java)는
+[CorePreflightMixingTest](../../langfuse-otel-spring-boot-starter/src/test/java/io/github/chomingi/langfuse/otel/spring/CorePreflightMixingTest.java)는
 실제 Spring AI 모델 계측 경로에 합성 응답(input 5/output 7)을 연결했다.
 
 | 구성 | 관측 수 | 기록된 total token 합계 |
@@ -122,7 +122,7 @@ fatal 시험은 실제 메모리 고갈을 발생시키지 않고 테스트 전�
 ## 5. SDK 제한과 실제 v4 데이터
 
 Langfuse `4.41.0`, 커밋 `d84020653a619a374bd36e4563d52a5db5590129`를 고정했다.
-Docker manifest 및 arm64 digest는 [results.json](experiments/core-preflight/evidence/results.json)에 기록했다.
+Docker manifest 및 arm64 digest는 [results.json](../../experiments/core-preflight/evidence/results.json)에 기록했다.
 컨테이너의 OCI version/revision label도 runner가 검사했다.
 
 임시 TLS endpoint의 `/api/public/otel/v1/traces`는 `x-langfuse-ingestion-version: 4`가 없으면 거부하도록 구성했다.

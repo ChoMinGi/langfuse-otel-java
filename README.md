@@ -10,7 +10,7 @@ trace and see token counts when the provider reports them.
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.chomingi/langfuse-otel-core)](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[Documentation](https://chomingi.github.io/langfuse-otel-java/) &nbsp; [Quick start](#quick-start) &nbsp; [Spring Boot guide](docs/spring-boot.md) &nbsp; [Java API](OBSERVATION-API.md) &nbsp; [Discussions](https://github.com/ChoMinGi/langfuse-otel-java/discussions) &nbsp; [Contribute](#contributing) &nbsp; [한국어](README.ko.md)
+[Documentation](https://chomingi.github.io/langfuse-otel-java/) &nbsp; [Quick start](#quick-start) &nbsp; [Spring Boot guide](docs/spring-boot.md) &nbsp; [Java API](docs/OBSERVATION-API.md) &nbsp; [Discussions](https://github.com/ChoMinGi/langfuse-otel-java/discussions) &nbsp; [Contribute](#contributing) &nbsp; [한국어](README.ko.md)
 
 | If you use | Start with |
 | --- | --- |
@@ -138,7 +138,7 @@ Here, `model` and `prompt` are application code. `input()` and `output()` use th
 and collect nothing by default. Closing the scope restores the thread's context; closing the
 observation ends its span. Call `fail()` to record an error.
 
-For async calls, explicit parents, and cancellation, see the [observation API](OBSERVATION-API.md).
+For async calls, explicit parents, and cancellation, see the [observation API](docs/OBSERVATION-API.md).
 Use one instrumentation path per model call to avoid recording both a manual and an automatic
 generation.
 
@@ -215,7 +215,7 @@ require opt-in. See the [method list and proxy limits](docs/spring-boot.md#what-
 - Link prompts from the optional `langfuse-java` client to legacy generation spans.
 
 The [Spring Boot guide](docs/spring-boot.md) covers annotations, context, redaction, and health.
-The [observation guide](OBSERVATION-API.md#prompt-versioning-with-the-legacy-api) includes prompt linking.
+The [observation guide](docs/OBSERVATION-API.md#prompt-versioning-with-the-legacy-api) includes prompt linking.
 
 ## Compatibility
 
@@ -232,7 +232,7 @@ The [observation guide](OBSERVATION-API.md#prompt-versioning-with-the-legacy-api
 
 Framework consumer tests exercise chat calls in non-web Boot applications. Adapter tests also cover
 streaming, embeddings, and images. See [test coverage](docs/spring-boot.md#test-coverage) for the
-scope and [release verification](RELEASE-0.2.3.md) for the published artifacts.
+scope and [release verification](docs/verification/RELEASE-0.2.3.md) for the published artifacts.
 
 ## Production-preview limitations
 
@@ -250,8 +250,8 @@ Boot 4 and Spring AI 2 are planned for a later starter line; see the [roadmap](R
 ## More documentation
 
 - [Examples](examples/): first trace, Spring AI, and LangChain4j applications.
-- [Migration from 0.1.x](MIGRATION-0.2.md).
-- [Design](DESIGN.md): lifecycle, context propagation, and SDK ownership.
+- [Migration from 0.1.x](docs/MIGRATION-0.2.md).
+- [Design](docs/DESIGN.md): lifecycle, context propagation, and SDK ownership.
 - [Changelog](CHANGELOG.md) and [release notes](https://github.com/ChoMinGi/langfuse-otel-java/releases).
 
 ## Contributing

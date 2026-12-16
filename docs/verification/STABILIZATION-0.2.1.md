@@ -55,7 +55,7 @@ release must run the required CI again with the current vulnerability database.
 - [x] Validate the signed candidate in Central, publish it, and verify resolution from an empty repository.
 - [x] Publish the GitHub release and update the README dependency snippets to `0.2.1`.
 
-Follow [RELEASING.md](RELEASING.md). Development validation does not replace final-commit release gates.
+Follow [RELEASING.md](../../RELEASING.md). Development validation does not replace final-commit release gates.
 
 ## Dependency evidence
 

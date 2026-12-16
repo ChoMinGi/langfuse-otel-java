@@ -134,7 +134,7 @@ automatically traced.
 Reactor scheduler transitions and downstream signals are bridged automatically. Provider adapters
 that own a raw, plain-thread source can place
 `ReactorContextPropagation.wrap(rawPublisher)` at that source boundary. See the
-[async lifecycle design](../DESIGN.md#asynchronous-observation-and-context-lifecycle) for the exact
+[async lifecycle design](DESIGN.md#asynchronous-observation-and-context-lifecycle) for the exact
 boundary.
 
 ### LangChain4j
@@ -150,7 +150,7 @@ Streaming callbacks and model listeners restore the wrapper observation and immu
 metadata. Provider adapters that control task submission can use
 `LangChain4jStreamingContext.wrap(...)`, `taskWrapping(...)`, or a per-request `Snapshot`.
 Opaque provider executors remain outside the generic SPI; the
-[async lifecycle design](../DESIGN.md#asynchronous-observation-and-context-lifecycle) describes that
+[async lifecycle design](DESIGN.md#asynchronous-observation-and-context-lifecycle) describes that
 limit.
 
 ### Auto-captured attributes

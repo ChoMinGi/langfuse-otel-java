@@ -2,7 +2,7 @@
 
 Use `langfuse.observation(name, type)` to trace work that your application starts and finishes.
 Available since 0.2.2, it works with synchronous calls and async callbacks. For a complete setup,
-start with the [first-trace example](examples/first-trace/).
+start with the [first-trace example](../examples/first-trace/).
 
 ## Execution and context
 
@@ -80,7 +80,7 @@ try {
 }
 ```
 
-The [compiled consumer example](consumer-tests/core-observation-consumer/src/main/java/com/example/ObservationExample.java)
+The [compiled consumer example](../consumer-tests/core-observation-consumer/src/main/java/com/example/ObservationExample.java)
 also demonstrates a short submission scope and unwrapping standard completion/cancellation exceptions.
 It returns the original provider stage. To create children in a callback, open a scope inside that
 callback or pass `observation.context()` as the parent. Propagation into provider-owned executors
@@ -128,7 +128,7 @@ can delay the winning end call.
 ## Capture, SDK limits and migration
 
 Configure `ContentCapturePolicy` and `ExceptionCapturePolicy` on `LangfuseOtel`, or use the
-[starter properties and redactor beans](docs/spring-boot.md#input-output-and-exceptions).
+[starter properties and redactor beans](spring-boot.md#input-output-and-exceptions).
 Observation input/output calls apply these policies. Legacy `LangfuseTrace`, `LangfuseSpan`, and
 `LangfuseGeneration` input/output calls record content directly. A failed redactor drops the value
 without logging the original. The fatal-error behavior described above applies to the observation
@@ -182,7 +182,7 @@ trace.generation("llm", gen -> {
 
 This example uses the legacy generation helper. Its `output(...)` records content directly;
 the observation capture policy does not apply to that call. See the
-[prompt consumer](consumer-tests/core-prompt-consumer) for a complete dependency setup.
+[prompt consumer](../consumer-tests/core-prompt-consumer) for a complete dependency setup.
 
 ## Verification scope
 
@@ -190,6 +190,6 @@ CI checks the core on Java 11/17/21, the independent consumer, starter integrati
 4.41.0 read-back. Tests cover parent context, concurrent termination, redaction, capture defaults,
 usage validation, and SDK ownership.
 
-[OBSERVATION-VALIDATION.md](OBSERVATION-VALIDATION.md) records the contract, fault, and load results.
+[OBSERVATION-VALIDATION.md](verification/OBSERVATION-VALIDATION.md) records the contract, fault, and load results.
 The two-hour load run covers one owned-pipeline configuration; it is not a performance guarantee
 for other applications or external SDK processors.

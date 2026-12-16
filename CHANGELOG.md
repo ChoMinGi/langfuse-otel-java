@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-Target: `0.2.4`. Current published version: `0.2.3`.
+## [0.2.4] - 2026-12-17
 
 ### Added
 
@@ -18,6 +18,11 @@ Target: `0.2.4`. Current published version: `0.2.3`.
 ### Build and CI
 
 - Verify and reuse a shared Maven distribution and isolate task/version dependency caches ([#60](https://github.com/ChoMinGi/langfuse-otel-java/pull/60)). Supply-chain and framework read-back checks remain in CI.
+
+### Documentation and examples
+
+- Added Gradle Kotlin DSL installation snippets for Core and the starter ([#63](https://github.com/ChoMinGi/langfuse-otel-java/pull/63)).
+- The [cross-thread tracing example](examples/cross-thread-trace/) shows how to pass a parent context to a Java executor. It runs on Java 11+ without credentials and checks the trace ID and parent span ID for both successful and failed tasks. Thanks to [@NeonKern3l](https://github.com/NeonKern3l) for [#64](https://github.com/ChoMinGi/langfuse-otel-java/pull/64).
 
 ### Known limits
 

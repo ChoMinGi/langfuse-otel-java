@@ -16,10 +16,10 @@ OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토
 | 이미 OpenTelemetry SDK를 사용 중인 서비스 | [외부 SDK 설정](docs/spring-boot.md#choose-the-opentelemetry-sdk)으로 기존 SDK를 재사용할 수 있어요. SDK나 Collector에서 Langfuse로 전송하도록 설정해 주세요. |
 
 코어는 Java 11 이상, 스타터는 Java 17 이상에서 사용할 수 있어요.
-현재 [0.2.3 버전](https://github.com/ChoMinGi/langfuse-otel-java/releases/tag/v0.2.3)은 프리뷰 단계예요.
+0.2.x는 운영 환경에서 사용해 볼 수 있는 프리뷰예요.
 스타터를 적용하기 전에 [지원 버전](README.md#compatibility)과 [제약 사항](README.md#production-preview-limitations)을 확인해 주세요.
 
-`main`의 **미출시 `0.2.4-SNAPSHOT`**에는 Spring AI 네이티브 계측, 도구 호출·RAG 추적, 모델 사용량 개선이 들어 있어요. 설치 예제는 공개된 `0.2.3`을 사용해요. 차이는 [변경 이력](CHANGELOG.md#unreleased)에서 확인할 수 있어요.
+**0.2.4**에는 Spring AI 네이티브 계측, 도구 호출·RAG 추적, 모델 사용량 개선이 들어 있어요. 설치 전에 [Maven Central](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core)에서 버전이 공개됐는지 확인해 주세요. 자세한 내용은 [변경 이력](CHANGELOG.md#024)에 있어요.
 
 ## 처음이라면
 

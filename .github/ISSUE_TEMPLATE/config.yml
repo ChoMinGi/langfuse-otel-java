@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Ask a question
+    url: https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a
+    about: Ask about installation or tracing in English or Korean.
+  - name: Discuss an idea
+    url: https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/ideas
+    about: Share a use case before proposing a feature.
+  - name: Report a security vulnerability privately
+    url: https://github.com/ChoMinGi/langfuse-otel-java/security/policy
+    about: Follow the security policy and keep sensitive details out of public issues.

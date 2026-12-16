@@ -14,17 +14,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  maven-distribution:
+    name: Prepare shared Maven Wrapper distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/maven-distribution
+        with:
+          prime: 'true'
+
   quality:
+    needs: [maven-distribution]
     name: quality and supply chain
     uses: ./.github/workflows/quality.yml
 
   observation-readback:
+    needs: [maven-distribution]
     name: observation read-back
     uses: ./.github/workflows/observation-e2e.yml
     with:
       checkout_ref: ${{ github.sha }}
 
   docker-e2e:
+    needs: [maven-distribution]
     name: framework Docker E2E
     uses: ./.github/workflows/docker-e2e.yml
     with:
@@ -32,6 +47,7 @@ jobs:
       checkout_ref: ${{ github.sha }}
 
   verify:
+    needs: [maven-distribution]
     name: verify (Java 17, package + Javadoc)
     runs-on: ubuntu-latest
     steps:
@@ -44,7 +60,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: maven
+
+      - name: Restore Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: restore
+          scope: verify-jdk17
+
+      - name: Verify Maven cache isolation and repair
+        run: |
+          python3 .github/scripts/test-maven-cache.py
+          python3 .github/scripts/test-maven-bootstrap.py
 
       - name: Clean verify
         run: ./mvnw -B -ntp clean verify
@@ -56,7 +82,14 @@ jobs:
           test -s langfuse-otel-spring-boot-starter/target/jacoco.exec
           test -s langfuse-otel-spring-boot-starter/target/site/jacoco/jacoco.xml
 
+      - name: Save Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: save
+          scope: verify-jdk17
+
   core:
+    needs: [maven-distribution]
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -71,7 +104,12 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-          cache: maven
+
+      - name: Restore Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: restore
+          scope: core-jdk${{ matrix.java }}
 
       - name: Core Unit Test
         run: ./mvnw -B -ntp test -pl langfuse-otel-core -am
@@ -79,7 +117,14 @@ jobs:
       - name: Verify the published first-trace example (no credentials)
         run: ./mvnw -B -ntp -f examples/first-trace/pom.xml verify
 
+      - name: Save Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: save
+          scope: core-jdk${{ matrix.java }}
+
   starter:
+    needs: [maven-distribution]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -110,14 +155,28 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-          cache: maven
+
+      - name: Restore Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: restore
+          scope: starter-jdk${{ matrix.java }}-sai${{ matrix.spring-ai-version }}-lc4j${{ matrix.langchain4j-version }}
 
       - name: Starter Unit Test
+        # Space out only Maven Central transport retries; never retry the test job.
+        # Maven 3.9.x / Resolver 1.9.x honors Retry-After when present.
         run: >-
           ./mvnw -B -ntp test
+          -Daether.connector.http.retryHandler.interval.central=10000
           -pl langfuse-otel-spring-boot-starter -am
           -Dspring-ai.version=${{ matrix.spring-ai-version }}
           -Dlangchain4j.version=${{ matrix.langchain4j-version }}
+
+      - name: Save Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: save
+          scope: starter-jdk${{ matrix.java }}-sai${{ matrix.spring-ai-version }}-lc4j${{ matrix.langchain4j-version }}
 
   consumer-smoke:
     name: consumer examples
@@ -133,7 +192,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: maven
+
+      - name: Restore Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: restore
+          scope: consumer-jdk17
 
       - name: Install reactor artifacts locally
         run: ./mvnw -B -ntp -DskipTests -Djacoco.skip=true install
@@ -169,6 +233,12 @@ jobs:
       - name: Verify owned pipeline fault and measurement contracts
         timeout-minutes: 5
         run: ./mvnw -B -ntp -f experiments/core-operations/pom.xml verify
+
+      - name: Save Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: save
+          scope: consumer-jdk17
 
       - name: Retain operational fault evidence
         if: always()

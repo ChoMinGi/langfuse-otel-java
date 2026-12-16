@@ -101,7 +101,7 @@ public final class CrossThreadTrace {
                 }
             });
             try {
-                parent.output(child.get(5, TimeUnit.SECONDS));
+                parent.output(child.get());
             } catch (ExecutionException failure) {
                 parent.fail(failure.getCause());
                 if (!failTask) {

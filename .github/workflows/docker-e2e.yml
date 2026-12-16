@@ -1,6 +1,7 @@
 name: Docker E2E
 
 on:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -25,7 +26,18 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: maven
+
+      - name: Restore Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: restore
+          scope: docker-framework-jdk17
 
       - name: Run the disposable Langfuse stack and framework read-back
         run: ./e2e/langfuse-docker/run.sh
+
+      - name: Save Maven release cache
+        uses: ./.github/actions/maven-cache
+        with:
+          phase: save
+          scope: docker-framework-jdk17

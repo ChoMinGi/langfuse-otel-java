@@ -1,6 +1,6 @@
 services:
   langfuse-worker:
-    image: docker.io/langfuse/langfuse-worker:4.0.0-rc.2@sha256:2c05199c79d213db2d70e5bac6347a9e11294e441e5f6579ffee3e05031b51e9
+    image: "${LANGFUSE_E2E_WORKER_IMAGE:-docker.io/langfuse/langfuse-worker:4.0.0-rc.2@sha256:2c05199c79d213db2d70e5bac6347a9e11294e441e5f6579ffee3e05031b51e9}"
     restart: "no"
     depends_on: &langfuse-dependencies
       postgres:
@@ -46,7 +46,7 @@ services:
       LANGFUSE_BULLMQ_SKIP_REDIS_VERSION_CHECK: "false"
 
   langfuse-web:
-    image: docker.io/langfuse/langfuse:4.0.0-rc.2@sha256:56c42e91b636690b33c524b7785be6305f125e7c52cfdbf6007f77cba175e87e
+    image: "${LANGFUSE_E2E_WEB_IMAGE:-docker.io/langfuse/langfuse:4.0.0-rc.2@sha256:56c42e91b636690b33c524b7785be6305f125e7c52cfdbf6007f77cba175e87e}"
     restart: "no"
     depends_on: *langfuse-dependencies
     environment:

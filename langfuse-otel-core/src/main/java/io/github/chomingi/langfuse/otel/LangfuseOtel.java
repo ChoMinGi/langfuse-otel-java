@@ -21,6 +21,7 @@ import java.util.Base64;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Entry point for Langfuse tracing via OpenTelemetry. Use {@link #builder()} to configure and create an instance.
@@ -155,6 +156,21 @@ public class LangfuseOtel implements AutoCloseable {
     }
 
     /**
+     * Creates a builder for an observation whose lifetime is independent of thread-local scopes.
+     * Starting and ending an observation do not change the current context. Content capture is
+     * governed by this integration's policies, including for explicit input/output calls.
+     *
+     * @param name nonblank observation name
+     * @param type observation type
+     * @return a new builder; its default parent is resolved when {@code start()} is called
+     * @throws IllegalArgumentException if the name is blank
+     * @throws NullPointerException if the name or type is null
+     */
+    public LangfuseObservation.Builder observation(String name, ObservationType type) {
+        return new LangfuseObservation.Builder(tracer, contentCapturePolicy, exceptionCapturePolicy, name, type);
+    }
+
+    /**
      * Returns whether construction fell back to a no-op instance.
      *
      * @return {@code true} for a no-op instance
@@ -192,7 +208,7 @@ public class LangfuseOtel implements AutoCloseable {
     }
 
     /**
-     * Returns the policy applied only to content recorded by automatic instrumentation.
+     * Returns the policy applied to automatic instrumentation and explicit observations.
      *
      * @return the content capture policy
      */
@@ -201,7 +217,7 @@ public class LangfuseOtel implements AutoCloseable {
     }
 
     /**
-     * Returns the policy applied to exceptions recorded by automatic instrumentation.
+     * Returns the policy applied to automatic-instrumentation and explicit-observation exceptions.
      *
      * @return the exception capture policy
      */
@@ -272,6 +288,30 @@ public class LangfuseOtel implements AutoCloseable {
     public void recordException(LangfuseGeneration generation, Throwable throwable) {
         if (generation != null) {
             recordException(generation.getSpan(), throwable);
+        }
+    }
+
+    /**
+     * Records pre-encoded automatic content only if it remains valid after policy redaction and length limiting.
+     * Intended for integrations that need a structured shape rather than a truncated JSON fragment.
+     *
+     * @param span destination span; {@code null} is ignored
+     * @param type selects the existing input or output capture policy
+     * @param encoded pre-encoded content; {@code null} is ignored
+     * @param valid validation of the captured representation; failure omits the value without a fallback
+     */
+    public void recordValidatedContent(Span span, ContentCaptureType type, String encoded, Predicate<String> valid) {
+        if (span == null || encoded == null || type == null || valid == null) {
+            return;
+        }
+        try {
+            String captured = contentCapturePolicy.capture(type, encoded);
+            if (captured != null && valid.test(captured)) {
+                span.setAttribute(type == ContentCaptureType.INPUT
+                        ? LangfuseAttributes.OBSERVATION_INPUT : LangfuseAttributes.OBSERVATION_OUTPUT, captured);
+            }
+        } catch (Throwable ignored) {
+            // Fail closed. Automatic telemetry must not change application behavior.
         }
     }
 
@@ -365,6 +405,7 @@ public class LangfuseOtel implements AutoCloseable {
     public static class Builder {
 
         private String publicKey;
+        private String projectId;
         private String secretKey;
         private String host = DEFAULT_HOST;
         private String serviceName = "langfuse-app";
@@ -386,6 +427,16 @@ public class LangfuseOtel implements AutoCloseable {
          * @return this builder
          */
         public Builder publicKey(String publicKey) { this.publicKey = publicKey; return this; }
+
+        /**
+         * Selects Bearer authentication for the standalone OTLP exporter.
+         * Supply a secret key and project ID, without a public key.
+         * The external OpenTelemetry pipeline is not configured by this builder.
+         *
+         * @param projectId Langfuse project ID
+         * @return this builder
+         */
+        public Builder projectId(String projectId) { this.projectId = projectId; return this; }
 
         /**
          * Sets the Langfuse secret API key for the standalone exporter.
@@ -457,7 +508,7 @@ public class LangfuseOtel implements AutoCloseable {
             return this;
         }
         /**
-         * Sets the policy for automatically captured model content.
+         * Sets the policy for automatic instrumentation and explicit-observation content.
          *
          * @param contentCapturePolicy capture policy
          * @return this builder
@@ -468,7 +519,7 @@ public class LangfuseOtel implements AutoCloseable {
             return this;
         }
         /**
-         * Sets the policy for automatically captured exceptions.
+         * Sets the policy for automatic-instrumentation and explicit-observation exceptions.
          *
          * @param exceptionCapturePolicy capture policy
          * @return this builder
@@ -502,32 +553,51 @@ public class LangfuseOtel implements AutoCloseable {
             }
 
             // The default fail-safe mode keeps configuration errors from crashing the host application.
-            if (publicKey == null || publicKey.isEmpty() || secretKey == null || secretKey.isEmpty()) {
+            boolean bearer = projectId != null;
+            if ((!bearer && (publicKey == null || publicKey.isEmpty())) || secretKey == null || secretKey.isEmpty()) {
                 if (failSafe) {
                     log.warn("Langfuse API keys not configured. Running in no-op mode — traces will not be sent.");
                     return LangfuseOtel.createNoop(contentCapturePolicy, exceptionCapturePolicy,
                             LangfuseOtelStatus.NoopReason.MISSING_CREDENTIALS);
                 }
-                throw new IllegalArgumentException("publicKey and secretKey are required");
+                throw new IllegalArgumentException(bearer ? "projectId and secretKey are required"
+                        : "publicKey and secretKey are required");
             }
 
             OtlpHttpSpanExporter exporter = null;
             SdkTracerProvider tracerProvider = null;
             try {
                 String endpoint = buildOtlpEndpoint(host, allowInsecureHttpForDevelopment);
-                String authHeader = "Basic " + Base64.getEncoder()
-                        .encodeToString((publicKey + ":" + secretKey).getBytes(StandardCharsets.UTF_8));
+                String authHeader;
+                if (bearer) {
+                    if (publicKey != null && !publicKey.isEmpty()) {
+                        throw new IllegalArgumentException("Configure publicKey (Basic) or projectId (Bearer), not both");
+                    }
+                    if (!projectId.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) {
+                        throw new IllegalArgumentException("projectId must be a valid non-empty header identifier");
+                    }
+                    if (!secretKey.matches("[A-Za-z0-9._~+/\\-]+=*")) {
+                        throw new IllegalArgumentException("secretKey must be a valid Bearer token");
+                    }
+                    authHeader = "Bearer " + secretKey;
+                } else {
+                    authHeader = "Basic " + Base64.getEncoder()
+                            .encodeToString((publicKey + ":" + secretKey).getBytes(StandardCharsets.UTF_8));
+                }
 
                 LangfuseOtelRuntime runtime = LangfuseOtelRuntime.managed();
                 LangfuseOtelRuntimeMeterProvider runtimeMeterProvider =
                         new LangfuseOtelRuntimeMeterProvider(runtime);
 
-                exporter = OtlpHttpSpanExporter.builder()
+                var exporterBuilder = OtlpHttpSpanExporter.builder()
                         .setEndpoint(endpoint)
                         .addHeader("Authorization", authHeader)
                         .addHeader("x-langfuse-ingestion-version", "4")
-                        .setMeterProvider(runtimeMeterProvider)
-                        .build();
+                        .setMeterProvider(runtimeMeterProvider);
+                if (bearer) {
+                    exporterBuilder.addHeader("langfuse-project-id", projectId);
+                }
+                exporter = exporterBuilder.build();
 
                 ResourceBuilder resourceBuilder = Resource.builder()
                         .put("service.name", serviceName);

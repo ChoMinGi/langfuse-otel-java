@@ -57,6 +57,7 @@ class LangfuseOtelTransportSecurityTest {
             assertThat(request.method).isEqualTo("POST");
             assertThat(request.path).isEqualTo("/self-hosted" + OTEL_PATH);
             assertThat(request.authorization).isEqualTo(EXPECTED_AUTHORIZATION);
+            assertThat(request.projectId).isNull();
             assertThat(request.ingestionVersion).isEqualTo("4");
             assertThat(request.contentType).startsWith("application/x-protobuf");
             assertThat(request.body).isNotEmpty();
@@ -64,6 +65,44 @@ class LangfuseOtelTransportSecurityTest {
         } finally {
             receiver.stop(0);
         }
+    }
+
+    @Test
+    void bearerExporterSendsOnlyBearerAndProjectId() throws Exception {
+        AtomicReference<CapturedRequest> captured = new AtomicReference<>();
+        HttpServer receiver = startServer(exchange -> {
+            captured.set(CapturedRequest.from(exchange));
+            sendEmptyProtobufResponse(exchange, 200);
+        });
+        try {
+            try (LangfuseOtel langfuse = LangfuseOtel.builder().projectId("project-example")
+                    .secretKey(SECRET_KEY).host(loopbackHost(receiver))
+                    .allowInsecureHttpForDevelopment(true).failSafe(false).build()) {
+                langfuse.trace("bearer-test", trace -> {});
+                langfuse.flush();
+            }
+            assertThat(captured.get()).isNotNull();
+            assertThat(captured.get().authorization).isEqualTo("Bearer " + SECRET_KEY);
+            assertThat(captured.get().projectId).isEqualTo("project-example");
+            assertThat(captured.get().ingestionVersion).isEqualTo("4");
+        } finally {
+            receiver.stop(0);
+        }
+    }
+
+    @Test
+    void bearerRejectsMixedCredentialsInvalidHeaderValuesAndInsecureEndpoints() {
+        assertThatThrownBy(() -> standaloneBuilder("https://cloud.langfuse.com").projectId("p1").failSafe(false).build())
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not both");
+        assertThatThrownBy(() -> LangfuseOtel.builder().secretKey(SECRET_KEY).projectId("p1\r\nX-Test: value")
+                .failSafe(false).build()).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("valid non-empty header identifier").hasMessageNotContaining("X-Test");
+        assertThatThrownBy(() -> LangfuseOtel.builder().secretKey("synthetic\r\nsecret").projectId("p1")
+                .failSafe(false).build()).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("secretKey must be a valid Bearer token").hasMessageNotContaining("synthetic");
+        assertThatThrownBy(() -> LangfuseOtel.builder().projectId("p1").secretKey(SECRET_KEY)
+                .host("http://example.invalid").allowInsecureHttpForDevelopment(true).failSafe(false).build())
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -402,15 +441,17 @@ class LangfuseOtelTransportSecurityTest {
         private final String path;
         private final String authorization;
         private final String ingestionVersion;
+        private final String projectId;
         private final String contentType;
         private final byte[] body;
 
         private CapturedRequest(String method, String path, String authorization,
-                                String ingestionVersion, String contentType, byte[] body) {
+                                String ingestionVersion, String projectId, String contentType, byte[] body) {
             this.method = method;
             this.path = path;
             this.authorization = authorization;
             this.ingestionVersion = ingestionVersion;
+            this.projectId = projectId;
             this.contentType = contentType;
             this.body = body;
         }
@@ -421,6 +462,7 @@ class LangfuseOtelTransportSecurityTest {
                     exchange.getRequestURI().getRawPath(),
                     exchange.getRequestHeaders().getFirst("Authorization"),
                     exchange.getRequestHeaders().getFirst("x-langfuse-ingestion-version"),
+                    exchange.getRequestHeaders().getFirst("langfuse-project-id"),
                     exchange.getRequestHeaders().getFirst("Content-Type"),
                     exchange.getRequestBody().readAllBytes());
         }

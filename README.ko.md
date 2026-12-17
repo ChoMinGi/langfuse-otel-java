@@ -19,7 +19,7 @@ OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토
 0.2.x는 운영 환경에서 사용해 볼 수 있는 프리뷰예요.
 스타터를 적용하기 전에 [지원 버전](README.md#compatibility)과 [제약 사항](README.md#production-preview-limitations)을 확인해 주세요.
 
-**0.2.4**에는 Spring AI 네이티브 계측, 도구 호출·RAG 추적, 모델 사용량 개선이 들어 있어요. 설치 전에 [Maven Central](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core)에서 버전이 공개됐는지 확인해 주세요. 자세한 내용은 [변경 이력](CHANGELOG.md#024)에 있어요.
+**0.2.4**부터 Spring AI가 기록한 스팬을 Langfuse에서 그대로 사용할 수 있어요. 도구 호출과 RAG 검색을 추적하고 모델별 토큰 사용량도 확인할 수 있어요. [Maven Central](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core/0.2.4)에서 설치할 수 있고, 자세한 내용은 [변경 이력](CHANGELOG.md#024)에 있어요.
 
 ## 처음이라면
 

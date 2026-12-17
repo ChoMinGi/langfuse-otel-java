@@ -1,0 +1,82 @@
+{
+  "file": "experiments/core-operations/target/operations/load-soak.json",
+  "clockChecksPassed": true,
+  "groups": [
+    {
+      "recording": "body",
+      "receiver": "NORMAL",
+      "concurrency": 32,
+      "samples": 12,
+      "operations": 10800000,
+      "measuredSeconds": 3600.020487719,
+      "opsPerSecond": 2999.9829269979964,
+      "p99MicrosRange": [
+        13.399,
+        21.167
+      ],
+      "producerBytesPerOp": 2072.985431111111,
+      "postGcHeapBytesRange": [
+        11796776,
+        15560368
+      ],
+      "threadCountRange": [
+        53,
+        53
+      ],
+      "queueDrops": 0,
+      "failedExportSpans": 0
+    },
+    {
+      "recording": "body",
+      "receiver": "UNAVAILABLE",
+      "concurrency": 32,
+      "samples": 6,
+      "operations": 5400000,
+      "measuredSeconds": 1800.006381651,
+      "opsPerSecond": 2999.9893639527086,
+      "p99MicrosRange": [
+        15.863,
+        19.567
+      ],
+      "producerBytesPerOp": 2072.048391111111,
+      "postGcHeapBytesRange": [
+        12071200,
+        15556176
+      ],
+      "threadCountRange": [
+        53,
+        53
+      ],
+      "queueDrops": 5274048,
+      "failedExportSpans": 115200
+    },
+    {
+      "recording": "body",
+      "receiver": "SLOW",
+      "concurrency": 32,
+      "samples": 6,
+      "operations": 5400000,
+      "measuredSeconds": 1800.0066401640001,
+      "opsPerSecond": 2999.9889331008253,
+      "p99MicrosRange": [
+        16.479,
+        21.183
+      ],
+      "producerBytesPerOp": 2072.0022755555556,
+      "postGcHeapBytesRange": [
+        12078648,
+        15558248
+      ],
+      "threadCountRange": [
+        53,
+        53
+      ],
+      "queueDrops": 887040,
+      "failedExportSpans": 0
+    }
+  ],
+  "measurementSecondsRequested": 7200,
+  "warmupSecondsRequested": 600,
+  "twoHourProfileCompleted": true,
+  "note": "p99 range is across windows, not a merged percentile. Allocation is producer-thread only."
+}

@@ -14,7 +14,7 @@ The 0.2.x line remains production preview for Spring Boot 3 and Spring AI 1.
 | [CI hardening](https://github.com/ChoMinGi/langfuse-otel-java/pull/60) | Verify and share the Maven distribution; isolate and reuse dependency caches without lowering test gates. |
 | [Cross-thread tracing example](examples/cross-thread-trace/) | Pass the parent context to a Java executor and verify the parent link on success and failure ([#64](https://github.com/ChoMinGi/langfuse-otel-java/pull/64)). |
 
-See the [changelog](CHANGELOG.md#024) and [0.2.4 readiness record](docs/verification/RELEASE-PREP-0.2.4.md).
+See the [changelog](CHANGELOG.md#024) and [0.2.4 release audit](docs/verification/RELEASE-0.2.4.md).
 Spring AI 1.x's [internal tool-loop usage limitation](README.md#native-spring-ai-observation-opt-in)
 remains: the adapter does not infer per-call values from upstream cumulative usage.
 

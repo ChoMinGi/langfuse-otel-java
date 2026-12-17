@@ -1,0 +1,30 @@
+{
+  "findings": [
+    {
+      "InstalledVersion": "1.66.0",
+      "PkgName": "io.opentelemetry:opentelemetry-api",
+      "Severity": "MEDIUM",
+      "VulnerabilityID": "CVE-2026-118259"
+    },
+    {
+      "InstalledVersion": "2.24.3",
+      "PkgName": "org.apache.logging.log4j:log4j-api",
+      "Severity": "MEDIUM",
+      "VulnerabilityID": "CVE-2026-49844"
+    },
+    {
+      "InstalledVersion": "6.2.19",
+      "PkgName": "org.springframework:spring-web",
+      "Severity": "MEDIUM",
+      "VulnerabilityID": "CVE-2026-59281"
+    }
+  ],
+  "severityCounts": {
+    "CRITICAL": 0,
+    "HIGH": 0,
+    "LOW": 0,
+    "MEDIUM": 3,
+    "UNKNOWN": 0
+  },
+  "source": "https://github.com/ChoMinGi/langfuse-otel-java/actions/runs/49928245222"
+}

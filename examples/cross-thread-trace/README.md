@@ -5,7 +5,7 @@ single-thread executor, and start the child there with `.parent(...)`. The
 child stays in the parent's trace even though it runs on another thread.
 
 This example needs **no Langfuse project, no model API key, and no local
-library build**. It uses **langfuse-otel-core 0.2.3 from Maven Central** and
+library build**. It uses **langfuse-otel-core 0.2.4 from Maven Central** and
 sends spans to a small in-memory exporter so the parent link can be checked
 locally. The strings are fixed; there is no model call.
 

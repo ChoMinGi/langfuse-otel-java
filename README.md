@@ -23,7 +23,8 @@ Spring Boot 3 and supports Spring AI 1 and LangChain4j. Check [compatibility](#c
 The observation API and automatic instrumentation leave input and output capture off by default.
 
 Version 0.2.4 adds an opt-in Spring AI native adapter, Tool Calling and RAG tracing, and richer model
-telemetry. The coordinates below target 0.2.4; check [Maven Central](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core) for availability before installing. See the [changelog](CHANGELOG.md#024) for scope and limits.
+telemetry. Both artifacts are available from [Maven Central](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core/0.2.4).
+See the [changelog](CHANGELOG.md#024) for scope and limits.
 
 ## Quick start
 
@@ -250,8 +251,8 @@ The [observation guide](docs/OBSERVATION-API.md#prompt-versioning-with-the-legac
 | Langfuse self-hosted | OTLP requires v3.22.0+; API v2 read-back requires v4. CI tests Core on 4.41.0 and the framework on 4.97.0. |
 
 Framework consumer tests exercise chat calls in non-web Boot applications. Adapter tests also cover
-streaming, embeddings, and images. See [test coverage](docs/spring-boot.md#test-coverage) for the
-scope and [release verification](docs/verification/RELEASE-PREP-0.2.4.md) for the 0.2.4 verification scope.
+streaming, embeddings, and images. See [test coverage](docs/spring-boot.md#test-coverage) and the
+[0.2.4 release audit](docs/verification/RELEASE-0.2.4.md).
 
 ## Production-preview limitations
 

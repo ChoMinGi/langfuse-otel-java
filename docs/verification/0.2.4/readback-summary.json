@@ -1,0 +1,157 @@
+{
+  "core": {
+    "commit": "628c3236846e6c4925a506f82b9758b54fedf0e3",
+    "langfuse": "4.41.0",
+    "release": "0.2.4",
+    "traces": [
+      {
+        "api": "explicit observations",
+        "byType": {
+          "CHAIN": 1,
+          "GENERATION": 1,
+          "TOOL": 1
+        },
+        "capture": false,
+        "linkedChildren": 2,
+        "observations": 3
+      },
+      {
+        "api": "explicit observations",
+        "byType": {
+          "CHAIN": 1,
+          "GENERATION": 1,
+          "TOOL": 1
+        },
+        "capture": true,
+        "linkedChildren": 2,
+        "observations": 3
+      },
+      {
+        "api": "raw helpers",
+        "byType": {
+          "CHAIN": 1,
+          "GENERATION": 1,
+          "TOOL": 1
+        },
+        "capture": false,
+        "linkedChildren": 2,
+        "observations": 3
+      },
+      {
+        "api": "raw helpers",
+        "byType": {
+          "CHAIN": 1,
+          "GENERATION": 1,
+          "TOOL": 1
+        },
+        "capture": true,
+        "linkedChildren": 2,
+        "observations": 3
+      }
+    ]
+  },
+  "frameworks": {
+    "applicationManagedTools": [
+      {
+        "case": "native-tool-sync",
+        "generations": 2,
+        "inputTokens": 16,
+        "outputTokens": 10,
+        "providerCalls": 2,
+        "toolExecutions": 1
+      }
+    ],
+    "authentication": [
+      {
+        "invalidBasicHttp": 401,
+        "invalidBearerHttp": 401,
+        "mismatchObservationCountInKeyProject": 1,
+        "mismatchedProjectHttp": 200,
+        "rejectedObservationCount": 0
+      }
+    ],
+    "generationComparison": [
+      {
+        "case": "official",
+        "generations": 1,
+        "inputTokens": 5,
+        "observationCount": 2,
+        "outputTokens": 3
+      },
+      {
+        "case": "default",
+        "generations": 2,
+        "inputTokens": 10,
+        "observationCount": 3,
+        "outputTokens": 6
+      },
+      {
+        "case": "native",
+        "generations": 1,
+        "inputTokens": 5,
+        "observationCount": 2,
+        "outputTokens": 3
+      },
+      {
+        "case": "native-stream",
+        "generations": 1,
+        "inputTokens": 5,
+        "observationCount": 2,
+        "outputTokens": 3
+      }
+    ],
+    "langfuse": "4.97.0",
+    "retrieval": [
+      {
+        "case": "OFFICIAL",
+        "embeddingTokens": 3,
+        "observations": 6,
+        "retrievers": 0
+      },
+      {
+        "case": "P1_1",
+        "embeddingTokens": 3,
+        "observations": 6,
+        "retrievers": 0
+      },
+      {
+        "case": "DEFAULT",
+        "embeddingTokens": 3,
+        "observations": 6,
+        "retrievers": 1
+      },
+      {
+        "case": "CAPTURE",
+        "embeddingTokens": 3,
+        "observations": 6,
+        "retrievers": 1
+      },
+      {
+        "case": "REDACTOR_FAILS",
+        "embeddingTokens": 3,
+        "observations": 6,
+        "retrievers": 1
+      },
+      {
+        "case": "EMPTY",
+        "embeddingTokens": 3,
+        "observations": 6,
+        "retrievers": 1
+      },
+      {
+        "case": "EMBEDDING_FAILS",
+        "observations": 4,
+        "retrievers": 1
+      },
+      {
+        "case": "TOOL",
+        "embeddingTokens": 3,
+        "observations": 8,
+        "providerGenerationTokens": 16,
+        "reportedGenerationTokens": 24,
+        "retrievers": 1
+      }
+    ]
+  },
+  "source": "https://github.com/ChoMinGi/langfuse-otel-java/actions/runs/49928245222"
+}

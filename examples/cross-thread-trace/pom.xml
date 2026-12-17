@@ -9,7 +9,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>11</maven.compiler.release>
         <!-- Intentionally public: this example must work without a reactor install. -->
-        <langfuse-otel.version>0.2.3</langfuse-otel.version>
+        <langfuse-otel.version>0.2.4</langfuse-otel.version>
     </properties>
     <dependencies>
         <dependency>

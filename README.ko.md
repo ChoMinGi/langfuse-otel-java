@@ -5,7 +5,7 @@
 Java 애플리케이션에서 한 요청이 어떤 도구와 모델을 거쳤는지 Langfuse에서 확인할 수 있어요.
 OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토큰 사용량도 함께 기록해요.
 
-[English](README.md) &nbsp; [한국어 가이드](https://chomingi.github.io/langfuse-otel-java/ko.html) &nbsp; [첫 실행 예제](examples/first-trace/) &nbsp; [질문하기](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a) &nbsp; [첫 기여 찾기](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
+[English](README.md) &nbsp; [한국어 가이드](https://chomingi.github.io/langfuse-otel-java/ko.html) &nbsp; [첫 실행 예제](examples/first-trace/README.ko.md) &nbsp; [질문하기](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a) &nbsp; [첫 기여 찾기](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
 
 ## 어디서 시작하면 될까요?
 
@@ -23,7 +23,7 @@ OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토
 
 ## 처음이라면
 
-[첫 실행 예제](examples/first-trace/)는 Java 11 이상과 Langfuse 프로젝트 키로 실행할 수 있어요. 모델 API 키는 필요 없어요.
+[첫 실행 예제](examples/first-trace/README.ko.md)는 Java 11 이상과 Langfuse 프로젝트 키로 실행할 수 있어요. 모델 API 키는 필요 없어요.
 예제에서는 고정된 질문과 답변을 보내고, 도구 호출과 답변 생성이 하나의 요청 아래에 연결됐는지 확인해요.
 
 ![Langfuse에서 java-first-trace 아래에 연결된 lookup-docs와 answer-question](docs/images/first-trace.png)

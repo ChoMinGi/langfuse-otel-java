@@ -16,7 +16,9 @@ ID and the child's parent span ID for both a successful and a failed task.
 ## Spring Boot integrations
 
 The [Spring AI](spring-ai-example/) and [LangChain4j](langchain4j-example/) examples use OpenAI.
-They require Java 17+ and make live model calls.
+They require Java 17+ and make live model calls. The
+[Spring AI + Ollama](spring-ai-ollama-example/) example runs one chat call against a local
+Ollama model instead, so no model API key is needed; see its README for setup.
 
 These Boot 3 web applications still use Spring Framework 6.2.19, which has known vulnerabilities.
 Review the [Spring 6.2 limitations](../SECURITY.md#spring-62-web-framework-limitations) before

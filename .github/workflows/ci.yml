@@ -210,6 +210,9 @@ jobs:
       - name: Compile LangChain4j consumer
         run: ./mvnw -B -ntp -f examples/langchain4j-example/pom.xml -DskipTests verify
 
+    - name: Compile Spring AI Ollama consumer
+      run: ./mvnw -B -ntp -f examples/spring-ai-ollama-example/pom.xml -DskipTests verify
+
       - name: Verify Spring AI consumer (external and standalone, 1.0.9)
         run: ./mvnw -B -ntp -f consumer-tests/spring-boot-consumer/pom.xml verify
 

@@ -13,6 +13,24 @@ Bug reports, installation feedback, documentation fixes, and code contributions 
 - Follow our [code of conduct](CODE_OF_CONDUCT.md). Use the [security policy](SECURITY.md)
   for private vulnerability reports.
 
+## Before you start
+
+Small documentation fixes and standalone examples can go straight to a pull request
+unless the issue asks for discussion first.
+
+For new features, changes to runtime behavior or public APIs, and issues marked
+**Before you start**, agree on the approach with a maintainer first.
+
+1. Find the relevant issue or open one if none exists. Check whether someone is already working on it.
+2. Leave a short comment describing what you plan to change and how you'll test it.
+   For example, “I'll check whether the span is recording before buffering a response and
+   use a counting redactor to test both streaming and non-streaming calls.”
+3. Wait for a maintainer to confirm the approach and assign the issue to you before
+   starting implementation or opening a pull request.
+
+A comment like “I'd like to work on this” shows interest but doesn't reserve the issue.
+If you're unsure how to approach it, ask in the issue. A few sentences are enough.
+
 For a documentation-only change, preview the edited pages and check the links.
 For a change in behavior, add a focused test and run the applicable checks below.
 
@@ -131,7 +149,6 @@ credentials fail the integration status job instead of silently skipping it.
 
 ## Guidelines
 
-- Open an issue before starting a new feature.
 - Keep pull requests focused and add tests for changed behavior.
 - Keep the core module compatible with Java 11 and the starter with Java 17.
 - Follow the existing style: no Lombok and no comments that repeat the code.

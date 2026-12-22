@@ -13,7 +13,7 @@ import org.springframework.context.annotation.Bean;
 public class OllamaExampleApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(OllamaExampleApplication.class, args);
+        SpringApplication.run(OllamaExampleApplication.class, args).close();
     }
 
     @Bean

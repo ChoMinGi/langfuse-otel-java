@@ -18,6 +18,7 @@ import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import reactor.core.Exceptions;
@@ -28,12 +29,15 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static reactor.core.publisher.SignalType.CANCEL;
+
 /**
  * Spring AI chat model decorator that records Langfuse generation spans.
  */
 public class TracingSpringAiChatModel implements ChatModel {
 
     private static final Logger log = LoggerFactory.getLogger(TracingSpringAiChatModel.class);
+    private static final LangfuseTraceContext EMPTY_TRACE_CONTEXT = LangfuseTraceContext.builder().build();
 
     private final ChatModel delegate;
     private final LangfuseOtel langfuseOtel;
@@ -100,14 +104,14 @@ public class TracingSpringAiChatModel implements ChatModel {
                 parentContext = reactorContext.getOrDefault(
                         Context.class, Context.current());
                 traceContext = reactorContext.getOrDefault(
-                        LangfuseContext.reactorContextKey(),
-                        LangfuseContext.from(parentContext));
+                        LangfuseContext.reactorContextKey(), null);
                 if (traceContext == null) {
-                    traceContext = LangfuseContext.current();
+                    // An explicit parent can belong to a different request than the subscribing thread.
+                    traceContext = !reactorContext.hasKey(Context.class) && parentContext == Context.current()
+                            ? LangfuseContext.current() : LangfuseContext.from(parentContext);
+                    if (traceContext == null) traceContext = EMPTY_TRACE_CONTEXT;
                 }
-                if (traceContext != null) {
-                    parentContext = LangfuseContext.storeIn(parentContext, traceContext);
-                }
+                parentContext = LangfuseContext.storeIn(parentContext, traceContext);
                 ContentCapturePolicy capturePolicy = Objects.requireNonNull(
                         langfuseOtel.getContentCapturePolicy(),
                         "langfuseOtel.getContentCapturePolicy() must not return null");
@@ -160,10 +164,18 @@ public class TracingSpringAiChatModel implements ChatModel {
                                 span.setAttribute(LangfuseAttributes.OBSERVATION_COMPLETION_START_TIME,
                                         java.time.Instant.now().toString());
                             }
-                            if (chunk.getResult() != null && chunk.getResult().getOutput() != null) {
-                                String text = chunk.getResult().getOutput().getText();
-                                if (text != null && accumulated != null) accumulated.append(text);
+                            if (accumulated != null) {
+                                Generation result = chunk.getResult();
+                                if (result != null && result.getOutput() != null) {
+                                    accumulated.append(result.getOutput().getText());
+                                }
                             }
+                        } catch (Throwable failure) {
+                            InstrumentationFailureSupport.rethrowIfFatal(failure);
+                            if (accumulated != null) accumulated.discard();
+                            log.debug("Skipping incomplete streaming output");
+                        }
+                        try {
                             setStreamResponseAttributesOnSpan(span, chunk, streamUsage);
                         } catch (Throwable failure) {
                             InstrumentationFailureSupport.rethrowIfFatal(failure);
@@ -173,16 +185,20 @@ public class TracingSpringAiChatModel implements ChatModel {
                     .doOnError(streamFailure::set)
                     .doOnComplete(() -> streamCompleted.set(true))
                     .doFinally(signalType -> {
+                        boolean cancelled = signalType == CANCEL && !streamCompleted.get();
                         try {
                             Throwable failure = streamFailure.getAndSet(null);
                             if (failure != null) {
                                 InstrumentationFailureSupport.recordExceptionQuietly(
                                         langfuseOtel, span, failure);
                             } else if (streamCompleted.get()
+                                    && !cancelled
                                     && accumulated != null
                                     && !accumulated.overflowed()
                                     && accumulated.length() > 0) {
                                 langfuseOtel.recordOutput(span, accumulated.toString());
+                            } else if (cancelled) {
+                                span.setAttribute(LangfuseAttributes.OBSERVATION_STATUS_MESSAGE, "cancelled");
                             }
                         } catch (Throwable failure) {
                             InstrumentationFailureSupport.rethrowIfFatal(failure);

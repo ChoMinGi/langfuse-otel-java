@@ -11,6 +11,7 @@ final class BoundedTextAccumulator implements CharSequence {
     private final StringBuilder value;
     private int observedLength;
     private boolean overflowed;
+    private boolean discarded;
     private char pendingHighSurrogate;
 
     BoundedTextAccumulator(int maxLength) {
@@ -22,7 +23,7 @@ final class BoundedTextAccumulator implements CharSequence {
     }
 
     synchronized void append(String text) {
-        if (text == null || text.isEmpty()) {
+        if (discarded || text == null || text.isEmpty()) {
             return;
         }
 
@@ -66,6 +67,13 @@ final class BoundedTextAccumulator implements CharSequence {
             endIndex--;
         }
         value.append(text, startIndex, endIndex);
+    }
+
+    /** A missing chunk makes both the captured prefix and all subsequent text unusable. */
+    synchronized void discard() {
+        discarded = true;
+        value.setLength(0);
+        pendingHighSurrogate = 0;
     }
 
     synchronized boolean overflowed() {

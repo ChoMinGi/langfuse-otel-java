@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
 final class ReactorGenerationObservation {
 
     private static final Logger log = LoggerFactory.getLogger(ReactorGenerationObservation.class);
+    private static final LangfuseTraceContext EMPTY_TRACE_CONTEXT = LangfuseTraceContext.builder().build();
 
     private ReactorGenerationObservation() {
     }
@@ -83,7 +84,7 @@ final class ReactorGenerationObservation {
                                         observation.completeSuccessfully(
                                                 successfulOutput.getAndSet(null));
                                     } else {
-                                        observation.end();
+                                        observation.cancel();
                                     }
                                 } finally {
                                     successfulOutput.set(null);
@@ -146,7 +147,7 @@ final class ReactorGenerationObservation {
                                                         ? null
                                                         : lastOutput.getAndSet(null));
                                     } else {
-                                        observation.end();
+                                        observation.cancel();
                                     }
                                 } finally {
                                     activePropagation.closeFallback();
@@ -192,15 +193,13 @@ final class ReactorGenerationObservation {
         LangfuseTraceContext traceContext = reactorContext.getOrDefault(
                 LangfuseContext.reactorContextKey(), null);
         if (traceContext == null) {
-            traceContext = LangfuseContext.from(parent);
+            traceContext = reactorContext.hasKey(Context.class)
+                    ? LangfuseContext.from(parent) : capturedTraceContext;
+            if (traceContext == null) traceContext = EMPTY_TRACE_CONTEXT;
         }
-        if (traceContext == null) {
-            traceContext = capturedTraceContext;
-        }
-        return new SubscriptionObservation(
-                GenerationObservation.start(
-                        langfuseOtel, parent, traceContext, name, operation, model, system),
-                traceContext);
+        GenerationObservation observation = GenerationObservation.start(
+                langfuseOtel, parent, traceContext, name, operation, model, system);
+        return new SubscriptionObservation(observation, LangfuseContext.from(observation.spanContext()));
     }
 
     private static reactor.util.context.Context enrich(reactor.util.context.Context context,

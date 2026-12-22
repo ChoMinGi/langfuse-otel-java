@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep Spring AI streaming attempts under the original request when `retry()` resubscribes
+  to the same stream during an asynchronous error callback. An explicit OpenTelemetry
+  parent in Reactor Context still takes precedence.
+
 ## [0.2.4] - 2026-12-17
 
 ### Added

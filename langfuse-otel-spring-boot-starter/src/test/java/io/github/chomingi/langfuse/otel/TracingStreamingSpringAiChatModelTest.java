@@ -2,8 +2,10 @@ package io.github.chomingi.langfuse.otel;
 
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.ContextKey;
+import io.opentelemetry.context.Scope;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
 import io.opentelemetry.sdk.trace.ReadWriteSpan;
@@ -29,11 +31,14 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Schedulers;
 import reactor.test.StepVerifier;
+import reactor.util.retry.Retry;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -302,6 +307,114 @@ class TracingStreamingSpringAiChatModelTest {
                 .extracting(span -> span.getAttributes().get(
                         AttributeKey.stringKey("langfuse.observation.output")))
                 .containsExactlyInAnyOrder("subscription-1", "subscription-2");
+    }
+
+    @Test
+    void asyncRetriesKeepBothAttemptsUnderTheirRespectiveRequests() throws Exception {
+        DelayedFailureChatModel target = new DelayedFailureChatModel();
+        Flux<ChatResponse> stream = proxy(target).stream(new Prompt("retry")).retry(1);
+        Span first = otel.getOpenTelemetry().getTracer("test").spanBuilder("first").startSpan();
+        Span second = otel.getOpenTelemetry().getTracer("test").spanBuilder("second").startSpan();
+        try {
+            CompletableFuture<List<ChatResponse>> firstResult = subscribeUnder(first, stream);
+            CompletableFuture<List<ChatResponse>> secondResult = subscribeUnder(second, stream);
+            target.failInitialSubscriptions();
+
+            assertThat(firstResult.get(5, TimeUnit.SECONDS)).hasSize(3);
+            assertThat(secondResult.get(5, TimeUnit.SECONDS)).hasSize(3);
+            assertThat(otel.getSpans()).hasSize(4);
+            assertRetryAttempts(first);
+            assertRetryAttempts(second);
+            assertThat(Span.current().getSpanContext().isValid()).isFalse();
+        } finally {
+            second.end();
+            first.end();
+        }
+    }
+
+    private CompletableFuture<List<ChatResponse>> subscribeUnder(Span parent, Flux<ChatResponse> stream) {
+        try (Scope ignored = parent.makeCurrent()) {
+            return stream.collectList().toFuture();
+        }
+    }
+
+    private void assertRetryAttempts(Span parent) {
+        List<SpanData> attempts = otel.getSpans().stream()
+                .filter(span -> span.getTraceId().equals(parent.getSpanContext().getTraceId()))
+                .toList();
+        assertThat(attempts).hasSize(2).extracting(SpanData::getParentSpanId)
+                .containsOnly(parent.getSpanContext().getSpanId());
+        assertThat(attempts).extracting(SpanData::getSpanId).doesNotHaveDuplicates();
+        assertThat(attempts).extracting(span -> span.getStatus().getStatusCode())
+                .containsExactlyInAnyOrder(StatusCode.ERROR, StatusCode.UNSET);
+        for (SpanData attempt : attempts) {
+            boolean failed = attempt.getStatus().getStatusCode() == StatusCode.ERROR;
+            assertThat(attempt.getAttributes().get(AttributeKey.longKey("gen_ai.usage.total_tokens")))
+                    .isEqualTo(failed ? null : 12L);
+            assertThat(attempt.getAttributes().get(AttributeKey.stringKey("langfuse.observation.output")))
+                    .isEqualTo(failed ? null : "Hello World!");
+        }
+    }
+
+    @Test
+    void retryCanSupplyADifferentReactorParent() throws Exception {
+        DelayedFailureChatModel target = new DelayedFailureChatModel();
+        Span replacement = otel.getOpenTelemetry().getTracer("test").spanBuilder("replacement").startSpan();
+        try {
+            Context parent = Context.root().with(replacement);
+            Retry retry = Retry.from(signals -> signals.map(signal ->
+                    reactor.util.context.Context.of(Context.class, parent)));
+            CompletableFuture<List<ChatResponse>> result = proxy(target).stream(new Prompt("retry"))
+                    .retryWhen(retry).collectList().toFuture();
+            target.failInitialSubscriptions();
+
+            assertThat(result.get(5, TimeUnit.SECONDS)).hasSize(3);
+            assertThat(otel.getSpans()).filteredOn(span -> span.getStatus().getStatusCode() != StatusCode.ERROR)
+                    .singleElement().satisfies(span -> {
+                        assertThat(span.getTraceId()).isEqualTo(replacement.getSpanContext().getTraceId());
+                        assertThat(span.getParentSpanId()).isEqualTo(replacement.getSpanContext().getSpanId());
+                    });
+        } finally {
+            replacement.end();
+        }
+    }
+
+    @Test
+    void fallbackStreamCreatedInTheErrorCallbackRemainsAChild() throws Exception {
+        DelayedFailureChatModel target = new DelayedFailureChatModel();
+        ChatModel model = proxy(target);
+        CompletableFuture<List<ChatResponse>> result = model.stream(new Prompt("first"))
+                .onErrorResume(failure -> model.stream(new Prompt("fallback")))
+                .collectList().toFuture();
+        target.failInitialSubscriptions();
+
+        assertThat(result.get(5, TimeUnit.SECONDS)).hasSize(3);
+        assertThat(otel.getSpans()).hasSize(2);
+        SpanData failed = otel.getSpans().stream()
+                .filter(span -> span.getStatus().getStatusCode() == StatusCode.ERROR)
+                .findFirst().orElseThrow();
+        assertThat(otel.getSpans()).filteredOn(span -> span.getStatus().getStatusCode() != StatusCode.ERROR)
+                .extracting(SpanData::getParentSpanId).containsExactly(failed.getSpanId());
+    }
+
+    @Test
+    void resubscriptionInsideANewSpanUsesThatSpanAsParent() throws Exception {
+        DelayedFailureChatModel target = new DelayedFailureChatModel();
+        Flux<ChatResponse> stream = proxy(target).stream(new Prompt("nested"));
+        CompletableFuture<List<ChatResponse>> result = stream.collectList().onErrorResume(failure -> {
+            Span child = otel.getOpenTelemetry().getTracer("test").spanBuilder("child").startSpan();
+            try {
+                return Mono.fromFuture(subscribeUnder(child, stream));
+            } finally {
+                child.end();
+            }
+        }).toFuture();
+        target.failInitialSubscriptions();
+
+        assertThat(result.get(5, TimeUnit.SECONDS)).hasSize(3);
+        assertThat(otel.getSpans()).filteredOn(span -> !span.getName().equals("child"))
+                .filteredOn(span -> span.getStatus().getStatusCode() != StatusCode.ERROR)
+                .extracting(SpanData::getParentSpanId).containsExactly(spanNamed("child").getSpanId());
     }
 
     @Test
@@ -602,6 +715,22 @@ class TracingStreamingSpringAiChatModelTest {
                     .maxTokens(256)
                     .topP(0.9)
                     .build();
+        }
+    }
+
+    static class DelayedFailureChatModel extends StubStreamingSpringAiChatModel {
+        private final Sinks.One<ChatResponse> first = Sinks.one();
+        private final AtomicBoolean failed = new AtomicBoolean();
+
+        @Override
+        public Flux<ChatResponse> stream(Prompt prompt) {
+            return failed.get() ? super.stream(prompt) : first.asMono().flux();
+        }
+
+        void failInitialSubscriptions() {
+            failed.set(true);
+            assertThat(first.tryEmitError(new IllegalStateException("provider failed")))
+                    .isEqualTo(Sinks.EmitResult.OK);
         }
     }
 

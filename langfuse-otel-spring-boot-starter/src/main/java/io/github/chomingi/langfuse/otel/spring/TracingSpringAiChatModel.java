@@ -10,6 +10,7 @@ import io.github.chomingi.langfuse.otel.LangfuseTraceContext;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.context.Context;
+import io.opentelemetry.context.ContextKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
@@ -22,6 +23,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
+import reactor.util.context.ContextView;
 
 import java.util.List;
 import java.util.Objects;
@@ -86,6 +88,8 @@ public class TracingSpringAiChatModel implements ChatModel {
 
     @Override
     public Flux<ChatResponse> stream(Prompt prompt) {
+        // Each returned Flux has its own key. Each subscription has its own failure state.
+        ContextKey<AtomicReference<StreamFailure>> failureKey = ContextKey.named("langfuse-spring-ai-stream-failure");
         return Flux.deferContextual(reactorContext -> {
             Context parentContext;
             LangfuseTraceContext traceContext;
@@ -94,11 +98,10 @@ public class TracingSpringAiChatModel implements ChatModel {
             BoundedTextAccumulator accumulated;
             AtomicBoolean firstChunk;
             AtomicBoolean streamCompleted;
-            AtomicReference<Throwable> streamFailure;
+            AtomicReference<StreamFailure> streamFailure;
             Context invocationContext;
             try {
-                parentContext = reactorContext.getOrDefault(
-                        Context.class, Context.current());
+                parentContext = streamParent(reactorContext, failureKey);
                 traceContext = reactorContext.getOrDefault(
                         LangfuseContext.reactorContextKey(),
                         LangfuseContext.from(parentContext));
@@ -127,7 +130,7 @@ public class TracingSpringAiChatModel implements ChatModel {
                 firstChunk = new AtomicBoolean(true);
                 streamCompleted = new AtomicBoolean(false);
                 streamFailure = new AtomicReference<>();
-                invocationContext = parentContext.with(createdSpan);
+                invocationContext = parentContext.with(createdSpan).with(failureKey, streamFailure);
             } catch (Throwable failure) {
                 InstrumentationFailureSupport.endQuietly(createdSpan);
                 InstrumentationFailureSupport.rethrowIfFatal(failure);
@@ -136,6 +139,7 @@ public class TracingSpringAiChatModel implements ChatModel {
             }
 
             Span span = createdSpan;
+            Context attemptParent = parentContext;
             StreamUsage streamUsage = new StreamUsage();
 
             Flux<ChatResponse> delegateStream;
@@ -170,14 +174,14 @@ public class TracingSpringAiChatModel implements ChatModel {
                             log.debug("Failed to record streaming chunk attributes", failure);
                         }
                     })
-                    .doOnError(streamFailure::set)
+                    .doOnError(error -> streamFailure.set(new StreamFailure(span, attemptParent, error)))
                     .doOnComplete(() -> streamCompleted.set(true))
                     .doFinally(signalType -> {
                         try {
-                            Throwable failure = streamFailure.getAndSet(null);
+                            StreamFailure failure = streamFailure.getAndSet(null);
                             if (failure != null) {
                                 InstrumentationFailureSupport.recordExceptionQuietly(
-                                        langfuseOtel, span, failure);
+                                        langfuseOtel, span, failure.cause);
                             } else if (streamCompleted.get()
                                     && accumulated != null
                                     && !accumulated.overflowed()
@@ -191,6 +195,33 @@ public class TracingSpringAiChatModel implements ChatModel {
                         }
                     });
         });
+    }
+
+    private static Context streamParent(ContextView reactorContext,
+                                        ContextKey<AtomicReference<StreamFailure>> failureKey) {
+        if (reactorContext.hasKey(Context.class)) {
+            return reactorContext.get(Context.class);
+        }
+        // retry() can resubscribe inside onError while the failed generation is still current.
+        Context current = Context.current();
+        AtomicReference<StreamFailure> state = current.get(failureKey);
+        StreamFailure failure = state == null ? null : state.get();
+        if (failure != null && Span.fromContext(current) == failure.span) {
+            return failure.parent;
+        }
+        return current;
+    }
+
+    private static final class StreamFailure {
+        private final Span span;
+        private final Context parent;
+        private final Throwable cause;
+
+        private StreamFailure(Span span, Context parent, Throwable cause) {
+            this.span = span;
+            this.parent = parent;
+            this.cause = cause;
+        }
     }
 
     @Override

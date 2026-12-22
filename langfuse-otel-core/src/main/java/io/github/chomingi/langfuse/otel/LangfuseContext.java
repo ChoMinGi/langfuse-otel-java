@@ -32,9 +32,17 @@ public final class LangfuseContext {
     private static final ThreadLocal<String> SESSION_ID = new ThreadLocal<>();
     private static final ThreadLocal<List<String>> TAGS = new ThreadLocal<>();
     private static final ThreadLocal<String> ENVIRONMENT = new ThreadLocal<>();
-    private static final ThreadLocal<LangfuseTraceContext> MANAGED_CONTEXT = new ThreadLocal<>();
-    private static final ThreadLocal<Boolean> LEGACY_OVERRIDE = new ThreadLocal<>();
-    private static final ThreadLocal<Boolean> MANAGED_SCOPE = new ThreadLocal<>();
+    private static final ThreadLocal<ManagedScope> MANAGED_SCOPE = new ThreadLocal<>();
+
+    // The same immutable metadata may be reused by independent requests.
+    // Only the scope that installed the thread-local values can override its snapshot.
+    private static final class ManagedScope {
+        private final LangfuseTraceContext metadata;
+
+        private ManagedScope(LangfuseTraceContext metadata) {
+            this.metadata = metadata;
+        }
+    }
 
     private LangfuseContext() {}
 
@@ -75,6 +83,7 @@ public final class LangfuseContext {
         LangfuseTraceState traceState = traceStateFrom(context);
         if (traceState != null) return traceState.snapshot();
         Object stored = storedValue(context);
+        if (stored instanceof ManagedScope) return ((ManagedScope) stored).metadata;
         return stored instanceof LangfuseTraceContext
                 ? (LangfuseTraceContext) stored
                 : null;
@@ -111,25 +120,22 @@ public final class LangfuseContext {
         String previousSessionId = SESSION_ID.get();
         List<String> previousTags = TAGS.get();
         String previousEnvironment = ENVIRONMENT.get();
-        LangfuseTraceContext previousManagedContext = MANAGED_CONTEXT.get();
-        Boolean previousLegacyOverride = LEGACY_OVERRIDE.get();
-        Boolean previousManagedScope = MANAGED_SCOPE.get();
+        ManagedScope previousManagedScope = MANAGED_SCOPE.get();
 
+        ManagedScope managedScope = new ManagedScope(traceContext);
         setLocal(traceContext);
-        MANAGED_CONTEXT.set(traceContext);
-        LEGACY_OVERRIDE.set(Boolean.TRUE);
-        MANAGED_SCOPE.set(Boolean.TRUE);
+        MANAGED_SCOPE.set(managedScope);
         Scope otelScope;
         try {
-            otelScope = storeIn(Context.current(), traceContext).makeCurrent();
+            otelScope = Context.current().with(OTEL_CONTEXT_KEY, managedScope).makeCurrent();
         } catch (RuntimeException | Error failure) {
             restoreLegacy(previousUserId, previousSessionId, previousTags, previousEnvironment,
-                    previousManagedContext, previousLegacyOverride, previousManagedScope);
+                    previousManagedScope);
             throw failure;
         }
         return restoringScope(otelScope,
                 () -> restoreLegacy(previousUserId, previousSessionId, previousTags, previousEnvironment,
-                        previousManagedContext, previousLegacyOverride, previousManagedScope));
+                        previousManagedScope));
     }
 
     static Scope restoringScope(Scope otelScope, Runnable restoreAction) {
@@ -162,7 +168,6 @@ public final class LangfuseContext {
             return;
         }
         if (!legacyMutationAllowed()) return;
-        markLegacyOverride();
         USER_ID.set(userId);
     }
 
@@ -192,7 +197,6 @@ public final class LangfuseContext {
             return;
         }
         if (!legacyMutationAllowed()) return;
-        markLegacyOverride();
         SESSION_ID.set(sessionId);
     }
 
@@ -224,7 +228,6 @@ public final class LangfuseContext {
             return;
         }
         if (!legacyMutationAllowed()) return;
-        markLegacyOverride();
         TAGS.set(Arrays.asList(tags));
     }
 
@@ -256,7 +259,6 @@ public final class LangfuseContext {
             return;
         }
         if (!legacyMutationAllowed()) return;
-        markLegacyOverride();
         ENVIRONMENT.set(environment);
     }
 
@@ -288,10 +290,10 @@ public final class LangfuseContext {
     }
 
     static LangfuseTraceContext legacyCurrent() {
-        LangfuseTraceContext managedContext = MANAGED_CONTEXT.get();
-        LangfuseTraceContext.Builder builder = managedContext == null
+        ManagedScope scope = MANAGED_SCOPE.get();
+        LangfuseTraceContext.Builder builder = scope == null
                 ? LangfuseTraceContext.builder()
-                : managedContext.toBuilder();
+                : scope.metadata.toBuilder();
         return builder
                 .userId(USER_ID.get())
                 .sessionId(SESSION_ID.get())
@@ -311,7 +313,6 @@ public final class LangfuseContext {
             return;
         }
         if (!legacyMutationAllowed()) return;
-        markLegacyOverride();
         USER_ID.remove();
         SESSION_ID.remove();
         TAGS.remove();
@@ -319,7 +320,8 @@ public final class LangfuseContext {
     }
 
     static boolean hasLegacyOverride() {
-        return Boolean.TRUE.equals(LEGACY_OVERRIDE.get());
+        ManagedScope scope = MANAGED_SCOPE.get();
+        return scope != null && storedValue(Context.current()) == scope;
     }
 
     /**
@@ -420,31 +422,19 @@ public final class LangfuseContext {
     }
 
     private static void restoreLegacy(String userId, String sessionId, List<String> tags, String environment,
-                                      LangfuseTraceContext managedContext,
-                                      Boolean legacyOverride, Boolean managedScope) {
+                                      ManagedScope managedScope) {
         restore(USER_ID, userId);
         restore(SESSION_ID, sessionId);
         restore(TAGS, tags);
         restore(ENVIRONMENT, environment);
-        restore(MANAGED_CONTEXT, managedContext);
-        restore(LEGACY_OVERRIDE, legacyOverride);
         restore(MANAGED_SCOPE, managedScope);
-    }
-
-    private static void markLegacyOverride() {
-        if (Boolean.TRUE.equals(MANAGED_SCOPE.get())) {
-            LEGACY_OVERRIDE.set(Boolean.TRUE);
-        } else {
-            LEGACY_OVERRIDE.remove();
-        }
     }
 
     private static boolean legacyMutationAllowed() {
         LangfuseTraceState traceState = traceStateFrom(Context.current());
         if (traceState != null) return traceState.isLegacyMutationAllowed();
         Object stored = storedValue(Context.current());
-        return stored == null
-                || Boolean.TRUE.equals(MANAGED_SCOPE.get());
+        return stored == null || stored == MANAGED_SCOPE.get();
     }
 
     private static Object storedValue(Context context) {

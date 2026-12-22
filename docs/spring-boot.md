@@ -137,6 +137,18 @@ that own a raw, plain-thread source can place
 [async lifecycle design](DESIGN.md#asynchronous-observation-and-context-lifecycle) for the exact
 boundary.
 
+For Spring AI streams and reactive `@ObserveGeneration` methods, an explicit OpenTelemetry
+`Context.class` in Reactor selects the parent request. Supply its Langfuse metadata with
+`LangfuseContext.storeIn(parent, metadata)` or `LangfuseContext.reactorContextKey()`. If both
+are absent, the request starts without metadata from the subscribing thread or assembly site.
+
+Downstream cancellation records `langfuse.observation.status_message=cancelled` without an
+error or partial output. This includes `take(1)`, a downstream `timeout`, and cancellation
+after an SSE event. The marker describes the signal seen by the model, regardless of its
+cause. A timeout emitted by the provider remains an error. Cancelled `@ObserveGeneration`
+completion stages also receive the marker. If a Spring AI chunk cannot be read, tracing
+omits the entire output while forwarding the responses and collecting available usage.
+
 ### LangChain4j
 
 | Model | Methods | Operation |

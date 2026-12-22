@@ -71,7 +71,9 @@ final class GenerationObservation {
     }
 
     Scope makeCurrent() {
-        return spanContext.makeCurrent();
+        // Synchronous calls stay in the caller's existing metadata scope, including setter overrides.
+        return LangfuseContext.from(Context.current()) == null
+                ? spanContext.makeCurrent() : span.makeCurrent();
     }
 
     void completeSuccessfully(Object output) {
@@ -103,7 +105,16 @@ final class GenerationObservation {
     }
 
     void cancel() {
-        end();
+        if (!ended.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            span.setAttribute(LangfuseAttributes.OBSERVATION_STATUS_MESSAGE, "cancelled");
+        } catch (Throwable failure) {
+            rethrowIfFatal(failure);
+        } finally {
+            endSpanQuietly(span);
+        }
     }
 
     void end() {

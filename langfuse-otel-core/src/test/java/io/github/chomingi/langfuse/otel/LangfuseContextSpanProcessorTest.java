@@ -544,6 +544,43 @@ class LangfuseContextSpanProcessorTest {
     }
 
     @Test
+    void reusingTheSameMetadataObjectDoesNotShareThreadLocalOverrides() {
+        LangfuseTraceContext shared = LangfuseTraceContext.builder().build();
+        try (Scope ignored = LangfuseContext.makeCurrent(shared)) {
+            LangfuseContext.setUserId("outer");
+            try (Scope nested = LangfuseContext.storeIn(Context.root(), shared).makeCurrent()) {
+                assertThat(LangfuseContext.getUserId()).isNull();
+                LangfuseContext.setUserId("ignored");
+                assertThat(LangfuseContext.current()).isSameAs(shared);
+            }
+            assertThat(LangfuseContext.getUserId()).isEqualTo("outer");
+        }
+    }
+
+    @Test
+    void nestedRequestUsesItsOwnImmutableContextAndRestoresManagedOverrides() {
+        LangfuseTraceContext outer = LangfuseTraceContext.builder()
+                .userId("outer").sessionId("outer-session").build();
+        LangfuseTraceContext inner = LangfuseTraceContext.builder().userId("inner").build();
+        try (Scope ignored = LangfuseContext.makeCurrent(outer)) {
+            LangfuseContext.setUserId("outer-override");
+            try (Scope nested = LangfuseContext.storeIn(Context.root(), inner).makeCurrent()) {
+                LangfuseContext.setUserId("ignored");
+                LangfuseContext.clear();
+                assertThat(LangfuseContext.current()).isSameAs(inner);
+                assertThat(LangfuseContext.getUserId()).isEqualTo("inner");
+                assertThat(LangfuseContext.getSessionId()).isNull();
+                langfuse.getTracer().spanBuilder("nested-request").startSpan().end();
+            }
+            assertThat(LangfuseContext.getUserId()).isEqualTo("outer-override");
+            assertThat(LangfuseContext.getSessionId()).isEqualTo("outer-session");
+        }
+        SpanData nested = findSpan("nested-request");
+        assertThat(nested.getAttributes().get(AttributeKey.stringKey("user.id"))).isEqualTo("inner");
+        assertThat(nested.getAttributes().get(AttributeKey.stringKey("session.id"))).isNull();
+    }
+
+    @Test
     void makeCurrentRestoresPreviousThreadLocalAndOtelContext() {
         LangfuseContext.setUserId("previous-user");
         LangfuseTraceContext traceContext = LangfuseTraceContext.builder()

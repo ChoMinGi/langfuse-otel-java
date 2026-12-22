@@ -7,6 +7,7 @@ import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.context.Context;
+import io.opentelemetry.context.Scope;
 import io.opentelemetry.sdk.testing.junit5.OpenTelemetryExtension;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import org.junit.jupiter.api.Test;
@@ -205,6 +206,8 @@ class ObserveGenerationAspectTest {
         assertThat(otel.getSpans()).hasSize(1);
         SpanData span = otel.getSpans().get(0);
         assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.level"))).isNull();
+        assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.OBSERVATION_STATUS_MESSAGE)))
+                .isEqualTo("cancelled");
     }
 
     @Test
@@ -357,6 +360,50 @@ class ObserveGenerationAspectTest {
                 .extracting(span -> span.getAttributes().get(AttributeKey.stringKey("session.id")))
                 .containsExactlyInAnyOrder("reactive-session-a", "reactive-session-b");
         assertThat(Span.current().getSpanContext().isValid()).isFalse();
+    }
+
+    @Test
+    void explicitSubscriptionParentDoesNotInheritTheAssemblyRequest() {
+        TestService service = proxy(new TestService());
+        Mono<String> shared;
+        try (Scope ignored = LangfuseContext.makeCurrent(LangfuseTraceContext.builder()
+                .userId("original").sessionId("original-session").build())) {
+            shared = service.reactiveTraceContextMetadata();
+        }
+        String result = shared.contextWrite(context -> context.put(Context.class, Context.root()))
+                .block(Duration.ofSeconds(5));
+
+        assertThat(result).isEqualTo("null/null");
+        assertThat(awaitSpansNamed("reactive-context-metadata", 1)).singleElement().satisfies(span -> {
+            assertThat(span.getAttributes().get(AttributeKey.stringKey("user.id"))).isNull();
+            assertThat(span.getAttributes().get(AttributeKey.stringKey("session.id"))).isNull();
+        });
+    }
+
+    @Test
+    void reactiveAnnotationCapturesManagedOverridesAtAssembly() {
+        TestService service = proxy(new TestService());
+        Mono<String> response;
+        try (Scope ignored = LangfuseContext.makeCurrent(
+                LangfuseTraceContext.builder().userId("initial").sessionId("same-session").build())) {
+            LangfuseContext.setUserId("updated");
+            response = service.reactiveTraceContextMetadata();
+            LangfuseContext.setUserId("later");
+        }
+        assertThat(response.block(Duration.ofSeconds(5))).isEqualTo("updated/same-session");
+        assertThat(awaitSpansNamed("reactive-context-metadata", 1)).singleElement().satisfies(span ->
+                assertThat(span.getAttributes().get(AttributeKey.stringKey("user.id"))).isEqualTo("updated"));
+    }
+
+    @Test
+    void synchronousAnnotationKeepsManagedOverridesInTheCallerScope() {
+        TestService service = proxy(new TestService());
+        try (Scope ignored = LangfuseContext.makeCurrent(
+                LangfuseTraceContext.builder().userId("original").build())) {
+            LangfuseContext.setUserId("before");
+            assertThat(service.updateUser()).isEqualTo("before");
+            assertThat(LangfuseContext.getUserId()).isEqualTo("during");
+        }
     }
 
     @Test
@@ -554,6 +601,20 @@ class ObserveGenerationAspectTest {
                 .findFirst().orElseThrow();
         assertThat(cancelled.getAttributes().get(AttributeKey.stringKey("langfuse.observation.level")))
                 .isNull();
+        assertThat(cancelled.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.OBSERVATION_STATUS_MESSAGE)))
+                .isEqualTo("cancelled");
+    }
+
+    @Test
+    void takingOnlyOneItemCancelsTheAnnotatedFluxWithoutCapturingOutput() {
+        TestService service = proxy(new TestService());
+        StepVerifier.create(service.reactiveMany().take(1))
+                .expectNextCount(1).expectComplete().verify(Duration.ofSeconds(5));
+        assertThat(otel.getSpans()).singleElement().satisfies(span -> {
+            assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.OBSERVATION_STATUS_MESSAGE)))
+                    .isEqualTo("cancelled");
+            assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.OBSERVATION_OUTPUT))).isNull();
+        });
     }
 
     @Test
@@ -679,6 +740,13 @@ class ObserveGenerationAspectTest {
         @ObserveGeneration(name = "reactive-generation", model = "reactive-model")
         Mono<String> reactive() {
             return Mono.defer(() -> Mono.just("reactive-result"));
+        }
+
+        @ObserveGeneration(name = "update-user")
+        String updateUser() {
+            String user = LangfuseContext.getUserId();
+            LangfuseContext.setUserId("during");
+            return user;
         }
 
         @ObserveGeneration(name = "reactive-context-metadata")

@@ -38,6 +38,6 @@ Pass your own question as arguments if you like:
 
 ## Finding the generation
 
-Open your Langfuse project, go to Tracing, and look for the newest trace from the
-`spring-ai-ollama-example` service. One chat call produces one generation, named after the
-Ollama model you selected, with token usage and no captured prompt or completion text.
+In Langfuse, open Tracing and find the latest trace from `spring-ai-ollama-example`.
+Look for one `ollama.chat` generation. Check the model and token usage in its details.
+The prompt and completion text should be absent with the default settings.

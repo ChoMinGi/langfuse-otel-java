@@ -6,7 +6,9 @@ import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.StatusCode;
 
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.Set;
 
@@ -18,6 +20,8 @@ final class ExceptionRecorder {
     private static final AttributeKey<String> EXCEPTION_MESSAGE = AttributeKey.stringKey("exception.message");
     private static final AttributeKey<String> EXCEPTION_STACKTRACE = AttributeKey.stringKey("exception.stacktrace");
     private static final ExceptionCapturePolicy TYPE_ONLY = ExceptionCapturePolicy.typeOnly();
+    // Limit the complete stack passed to custom redactors.
+    private static final int MAX_STACK_REDACTION_INPUT = 1_048_576;
 
     private ExceptionRecorder() {}
 
@@ -45,7 +49,8 @@ final class ExceptionRecorder {
                 ? policy.capture(ExceptionCaptureType.MESSAGE, safeMessage(throwable, propagateFatal), propagateFatal)
                 : null;
         String stackTrace = policy.isStackTraceCaptureEnabled()
-                ? policy.capture(ExceptionCaptureType.STACK_TRACE, renderStackTrace(throwable, propagateFatal), propagateFatal)
+                ? policy.capture(ExceptionCaptureType.STACK_TRACE,
+                        renderStackTrace(throwable, policy, propagateFatal), propagateFatal)
                 : null;
         AttributesBuilder attributes = Attributes.builder().put(EXCEPTION_TYPE, type);
         if (message != null) attributes.put(EXCEPTION_MESSAGE, message);
@@ -82,11 +87,41 @@ final class ExceptionRecorder {
         }
     }
 
-    private static String renderStackTrace(Throwable throwable, boolean propagateFatal) {
+    /** Walk the graph in JDK display order without recursing or rendering throwable messages. */
+    private static String renderStackTrace(Throwable throwable, ExceptionCapturePolicy policy, boolean propagateFatal) {
         try {
             StringBuilder rendered = new StringBuilder(512);
             Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-            appendThrowable(rendered, throwable, "", "", visited, propagateFatal);
+            Deque<PendingThrowable> pending = new ArrayDeque<>();
+            pending.push(new PendingThrowable(throwable, "", 0));
+            int limit = policy.hasCustomRedactor()
+                    ? Math.max(MAX_STACK_REDACTION_INPUT, policy.getMaxLength()) : policy.getMaxLength();
+            // Include the first line that crosses the limit so the policy can handle surrogate pairs.
+            while (!pending.isEmpty() && rendered.length() <= limit) {
+                PendingThrowable next = pending.peek();
+                if (next.suppressed == null) {
+                    if (!visited.add(next.throwable)) {
+                        rendered.append("\t".repeat(next.indent)).append(next.caption)
+                                .append("[CIRCULAR REFERENCE: ").append(next.throwable.getClass().getName()).append("]\n");
+                        pending.pop();
+                        continue;
+                    }
+                    next.appendFrames(rendered, limit, propagateFatal);
+                    if (rendered.length() > limit) break;
+                    next.suppressed = safeSuppressed(next.throwable, propagateFatal);
+                }
+
+                // Resume this node after each suppressed subtree, then follow its cause.
+                if (next.index < next.suppressed.length) {
+                    pending.push(new PendingThrowable(next.suppressed[next.index++], "Suppressed: ", next.indent + 1));
+                } else {
+                    pending.pop();
+                    Throwable cause = safeCause(next.throwable, propagateFatal);
+                    if (cause != null) pending.push(new PendingThrowable(cause, "Caused by: ", next.indent));
+                }
+            }
+            // Never give a custom redactor a partial stack.
+            if (policy.hasCustomRedactor() && rendered.length() > limit) return null;
             return rendered.toString();
         } catch (Throwable failure) {
             if (propagateFatal) ObservationFailureSupport.rethrowIfFatal(failure);
@@ -94,35 +129,28 @@ final class ExceptionRecorder {
         }
     }
 
-    /**
-     * Renders throwable types and frames without invoking {@code Throwable#toString()} or
-     * including any message. Causes and suppressed exceptions follow the familiar JDK layout,
-     * while identity tracking prevents hostile or malformed cause graphs from recursing forever.
-     */
-    private static void appendThrowable(StringBuilder rendered, Throwable throwable,
-                                        String caption, String prefix, Set<Throwable> visited, boolean propagateFatal) {
-        if (throwable == null) {
-            return;
+    private static final class PendingThrowable {
+        private final Throwable throwable;
+        private final String caption;
+        private final int indent;
+        private Throwable[] suppressed;
+        private int index;
+
+        private PendingThrowable(Throwable throwable, String caption, int indent) {
+            this.throwable = throwable;
+            this.caption = caption;
+            this.indent = indent;
         }
 
-        String type = throwable.getClass().getName();
-        if (!visited.add(throwable)) {
-            rendered.append(prefix)
-                    .append(caption)
-                    .append("[CIRCULAR REFERENCE: ")
-                    .append(type)
-                    .append("]\n");
-            return;
+        private void appendFrames(StringBuilder rendered, int limit, boolean propagateFatal) {
+            String prefix = "\t".repeat(indent);
+            rendered.append(prefix).append(caption).append(throwable.getClass().getName()).append('\n');
+            if (rendered.length() > limit) return;
+            for (StackTraceElement frame : safeStackTrace(throwable, propagateFatal)) {
+                rendered.append(prefix).append("\tat ").append(frame).append('\n');
+                if (rendered.length() > limit) return;
+            }
         }
-
-        rendered.append(prefix).append(caption).append(type).append('\n');
-        for (StackTraceElement frame : safeStackTrace(throwable, propagateFatal)) {
-            rendered.append(prefix).append("\tat ").append(frame).append('\n');
-        }
-        for (Throwable suppressed : safeSuppressed(throwable, propagateFatal)) {
-            appendThrowable(rendered, suppressed, "Suppressed: ", prefix + "\t", visited, propagateFatal);
-        }
-        appendThrowable(rendered, safeCause(throwable, propagateFatal), "Caused by: ", prefix, visited, propagateFatal);
     }
 
     private static StackTraceElement[] safeStackTrace(Throwable throwable, boolean propagateFatal) {

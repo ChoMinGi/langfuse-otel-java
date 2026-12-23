@@ -14,7 +14,8 @@ import java.util.Objects;
  * {@link #end()}, {@link #fail(Throwable)} or {@link #cancel()} wins; subsequent mutations
  * are ignored. Closing ends the observation and never restores a thread's context.
  *
- * <p>Content and exception details use the integration's capture policies. User redactors
+ * <p>Content and exception details use the integration's capture policies and are skipped
+ * when the underlying span is no longer recording or was dropped by the sampler. User redactors
  * run outside the mutation lock; a result prepared concurrently with termination may be
  * discarded. Nonfatal instrumentation failures are contained. VirtualMachineError,
  * ThreadDeath and LinkageError raised by instrumentation are propagated.</p>
@@ -73,10 +74,18 @@ public final class LangfuseObservation implements AutoCloseable {
     }
 
     private LangfuseObservation content(ContentCaptureType type, String attribute, String value) {
-        if (ended) return this;
+        if (ended || value == null || !isRecording()) return this;
         String captured = contentPolicy.captureForObservation(type, value);
         if (captured != null) mutate(() -> span.setAttribute(attribute, captured));
         return this;
+    }
+
+    private boolean isRecording() {
+        try { return span.isRecording(); }
+        catch (Throwable failure) {
+            ObservationFailureSupport.rethrowIfFatal(failure);
+            return false;
+        }
     }
 
     /**
@@ -157,19 +166,18 @@ public final class LangfuseObservation implements AutoCloseable {
     public void fail(Throwable failure) {
         if (ended) return;
         Objects.requireNonNull(failure, "failure");
-        String type = failure.getClass().getName();
         ExceptionRecorder.ExceptionDetails prepared;
         try {
-            prepared = ExceptionRecorder.prepare(failure, exceptionPolicy, true);
+            prepared = isRecording() ? ExceptionRecorder.prepare(failure, exceptionPolicy, true) : null;
         } catch (Throwable captureFailure) {
             try {
-                finish(null, type, false);
+                finish(null, failure.getClass().getName(), false);
             } finally {
                 ObservationFailureSupport.rethrowIfFatal(captureFailure);
             }
             return;
         }
-        finish(prepared, type, false);
+        finish(prepared, null, false);
     }
 
     /**

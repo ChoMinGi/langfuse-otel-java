@@ -35,6 +35,7 @@ final class ExceptionRecorder {
         }
 
         try {
+            if (!span.isRecording()) return;
             prepare(throwable, policy, false).applyTo(span);
         } catch (Throwable ignored) {
             // Preserve the legacy fail-safe contract, including its treatment of fatal errors.

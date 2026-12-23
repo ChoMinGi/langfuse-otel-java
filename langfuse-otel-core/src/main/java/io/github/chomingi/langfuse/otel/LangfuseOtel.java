@@ -307,6 +307,7 @@ public class LangfuseOtel implements AutoCloseable {
             return;
         }
         try {
+            if (!span.isRecording()) return;
             String captured = contentCapturePolicy.capture(type, encoded);
             if (captured != null && valid.test(captured)) {
                 span.setAttribute(type == ContentCaptureType.INPUT
@@ -322,6 +323,7 @@ public class LangfuseOtel implements AutoCloseable {
             return;
         }
         try {
+            if (!span.isRecording()) return;
             String captured = contentCapturePolicy.capture(type, value);
             if (captured != null) {
                 span.setAttribute(attributeName, captured);

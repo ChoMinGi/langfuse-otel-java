@@ -59,6 +59,8 @@ public class LangfuseOtel implements AutoCloseable {
     }
 
     private final SdkTracerProvider ownedTracerProvider;
+    private final Object lifecycleLock = new Object();
+    private boolean shutdownStarted;
     private final Tracer tracer;
     private final Object langfuseClient;
     private final boolean noop;
@@ -360,16 +362,22 @@ public class LangfuseOtel implements AutoCloseable {
     }
 
     /**
-     * Requests a local flush only for the internally owned SDK; external and no-op modes do nothing.
+     * Requests a local flush only for the internally owned SDK. Calls made after shutdown
+     * starts leave the last flush outcome and counters unchanged.
      * Local flush completion does not guarantee that the remote endpoint accepted every span.
      */
     public void flush() {
         if (openTelemetryOwnership == OpenTelemetryOwnership.OWNED && ownedTracerProvider != null) {
-            long sequence = runtime.beginFlush();
+            long sequence = -1L;
             try {
-                LangfuseOtelStatus.FlushState state = awaitFlush(
-                        ownedTracerProvider.forceFlush(), 10, TimeUnit.SECONDS);
-                runtime.completeFlush(sequence, state);
+                CompletableResultCode result;
+                // Submit before shutdown can stop the batch worker, but never hold the lock while waiting.
+                synchronized (lifecycleLock) {
+                    if (shutdownStarted) return;
+                    sequence = runtime.beginFlush();
+                    result = ownedTracerProvider.forceFlush();
+                }
+                runtime.completeFlush(sequence, awaitFlush(result, 10, TimeUnit.SECONDS));
             } catch (RuntimeException | Error e) {
                 runtime.completeFlush(sequence, LangfuseOtelStatus.FlushState.FAILED);
                 throw e;
@@ -399,6 +407,10 @@ public class LangfuseOtel implements AutoCloseable {
     @Override
     public void close() {
         if (openTelemetryOwnership == OpenTelemetryOwnership.OWNED && ownedTracerProvider != null) {
+            synchronized (lifecycleLock) {
+                if (shutdownStarted) return;
+                shutdownStarted = true;
+            }
             ownedTracerProvider.shutdown().join(10, TimeUnit.SECONDS);
         }
     }

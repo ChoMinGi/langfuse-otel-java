@@ -2,6 +2,7 @@ package com.example.consumer;
 
 import io.github.chomingi.langfuse.otel.LangfuseAttributes;
 import io.github.chomingi.langfuse.otel.LangfuseOtel;
+import io.github.chomingi.langfuse.otel.spring.annotation.ObserveGeneration;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.SpanKind;
@@ -45,6 +46,9 @@ class SpringBootConsumerSmokeTest {
     private final InMemorySpanExporter spanExporter;
 
     @Autowired
+    private AnnotatedService service;
+
+    @Autowired
     SpringBootConsumerSmokeTest(ChatModel chatModel,
                                 LangfuseOtel langfuseOtel,
                                 OpenTelemetry openTelemetry,
@@ -80,6 +84,12 @@ class SpringBootConsumerSmokeTest {
                     .isEqualTo("smoke-model");
         });
 
+        // A plain Boot application must retain proxy instrumentation without
+        // spring-boot-starter-aop or an explicit AspectJ dependency of its own.
+        assertThat(service.generate()).isEqualTo("annotated response");
+        assertThat(spanExporter.getFinishedSpanItems()).extracting(SpanData::getName)
+                .containsExactly(spans.get(0).getName(), "consumer-annotation");
+
         langfuseOtel.close();
         openTelemetry.getTracer("consumer-smoke")
                 .spanBuilder("external-after-langfuse-close")
@@ -87,13 +97,24 @@ class SpringBootConsumerSmokeTest {
                 .end();
 
         List<SpanData> spansAfterClose = spanExporter.getFinishedSpanItems();
-        assertThat(spansAfterClose).hasSize(2);
-        assertThat(spansAfterClose.get(1).getName())
+        assertThat(spansAfterClose).hasSize(3);
+        assertThat(spansAfterClose.get(2).getName())
                 .isEqualTo("external-after-langfuse-close");
+    }
+
+    static class AnnotatedService {
+        @ObserveGeneration(name = "consumer-annotation", model = "smoke-model")
+        public String generate() {
+            return "annotated response";
+        }
     }
 
     @TestConfiguration(proxyBeanMethods = false)
     static class TelemetryConfiguration {
+        @Bean
+        AnnotatedService annotatedService() {
+            return new AnnotatedService();
+        }
 
         @Bean(destroyMethod = "")
         InMemorySpanExporter spanExporter() {

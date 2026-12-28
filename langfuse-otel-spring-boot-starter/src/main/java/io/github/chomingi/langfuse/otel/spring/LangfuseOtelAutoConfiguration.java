@@ -16,6 +16,9 @@ import org.springframework.beans.factory.ObjectProvider;
 @Deprecated(since = "0.2.0", forRemoval = false)
 public class LangfuseOtelAutoConfiguration {
 
+    /** Creates the compatibility facade for the legacy client factories. */
+    public LangfuseOtelAutoConfiguration() {}
+
     /**
      * Creates a standalone integration from application properties.
      *

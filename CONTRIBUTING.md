@@ -94,18 +94,42 @@ TLS proxy, then runs the Spring AI and LangChain4j consumer tests. It needs Dock
 `curl`, `jq`, `openssl`, and `keytool`, but no Langfuse Cloud credentials. The stack uses an
 isolated Compose project and is removed with its volumes when the command exits.
 
+## Boot 3 dependency check
+
+After installing the reactor, run `./mvnw -f consumer-tests/boot3-dependency-consumer/pom.xml verify`.
+This consumer resolves the published shape of the Boot 3 starter without a parent or BOM.
+It requires Core and AspectJ and fails on transitive Spring Boot or Spring Framework artifacts.
+The separate application smoke tests load the starter in real Boot applications.
+
+To validate a licensed Boot 3 BOM available through your own Maven settings, select its
+version at the command line for both the reactor and the BOM-based consumer. This example uses Boot 3.5.18.
+
+```sh
+./mvnw -Dspring-boot3.version=3.5.18 -Pquality clean install
+./mvnw -Dspring-boot3.version=3.5.18 -f consumer-tests/dual-spring/consumer/pom.xml clean verify
+```
+
+The dedicated property leaves the Boot 4 BOM unchanged. It does not change the Boot parent
+in the baseline sample applications. Inspect the resolved Boot and Framework versions
+and run the aggregate and application vulnerability scans separately.
+
 ## Other checks
 
-The quality profile adds static analysis, dependency-license checks, and a CycloneDX SBOM:
+The quality profile adds static analysis, dependency-license checks and an aggregate
+CycloneDX SBOM. Installing locally lets four isolated Maven consumers resolve the JARs
+and generate independent runtime SBOMs. See [the release runbook](RELEASING.md#review-the-five-dependency-scans)
+to run Trivy and evaluate the resulting reports.
 
 ```bash
 ./mvnw -B -ntp -Pquality -DskipTests -Djacoco.skip=true \
-  -Dmaven.javadoc.skip=true clean verify
+  -Dmaven.javadoc.skip=true clean install
+python3 -B .github/scripts/runtime_sboms.py
+python3 -B .github/scripts/test-sbom-gate.py
 ```
 
 The starter excludes the redundant `aopalliance:aopalliance:1.0` JAR from the optional
 `micrometer-tracing-bridge-otel → micrometer-tracing → aopalliance` dependency chain.
-Its required `spring-boot-starter-aop → spring-aop` dependency already provides
+The application's `spring-context → spring-aop` dependency already provides
 `org.aopalliance`, including `MethodInvocation` used by Micrometer's annotation support
 and the interceptor interfaces used by this starter. The
 [AOP Alliance project](https://aopalliance.sourceforge.net/) and

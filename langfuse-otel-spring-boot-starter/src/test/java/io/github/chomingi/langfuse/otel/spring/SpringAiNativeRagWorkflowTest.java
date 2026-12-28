@@ -93,7 +93,12 @@ class SpringAiNativeRagWorkflowTest {
     private static final String TYPE = "langfuse.observation.type";
 
     private enum Mode { OFFICIAL, P1_1, DEFAULT, CAPTURE, REDACTOR_FAILS, EMPTY, EMBEDDING_FAILS,
-        STORE_FAILS, GENERATION_FAILS, MULTIPLE, PARALLEL, STREAM, MODULAR, MODULAR_FAILS, TOOL }
+        STORE_FAILS, GENERATION_FAILS, MULTIPLE, PARALLEL, STREAM, MODULAR, MODULAR_FAILS, TOOL, VALIDATED_TOOL;
+
+        boolean toolLoop() {
+            return this == TOOL || this == VALIDATED_TOOL;
+        }
+    }
     record CouponLookup(String code) {}
 
     record Proof(List<SpanData> spans, String wire) {}
@@ -115,6 +120,8 @@ class SpringAiNativeRagWorkflowTest {
         assertThat(attr(search, "db.vector.query.content")).isNull();
         assertThat(attr(search, "db.vector.query.filter")).isNull();
         assertThat(attr(search, TYPE)).isEqualTo("retriever");
+        assertThat(proof.spans()).filteredOn(s -> s.getName().startsWith("embedding "))
+                .singleElement().satisfies(s -> assertThat(attr(s, TYPE)).isEqualTo("embedding"));
     }
 
     @Test
@@ -191,6 +198,8 @@ class SpringAiNativeRagWorkflowTest {
         Proof proof = run(Mode.MODULAR);
         SpanData search = search(proof.spans());
         assertThat(attr(search, TYPE)).isEqualTo("retriever");
+        assertThat(proof.spans()).filteredOn(s -> s.getName().startsWith("embedding "))
+                .singleElement().satisfies(s -> assertThat(attr(s, TYPE)).isEqualTo("embedding"));
         assertThat(search.getAttributes().get(COUNT)).isOne();
         assertThat(proof.wire()).doesNotContain(QUERY, TRANSFORMED, DOC, DOC_ID, DOC_METADATA);
     }
@@ -216,10 +225,31 @@ class SpringAiNativeRagWorkflowTest {
     }
 
     @Test
+    void validationSeparatesTwoEightTokenGenerationsFromThreeEmbeddingTokens() throws IOException {
+        Proof proof = run(Mode.VALIDATED_TOOL);
+        var chats = proof.spans().stream().filter(s -> s.getName().startsWith("chat ")).toList();
+        assertThat(chats).hasSize(2).allSatisfy(s -> {
+            assertThat(attr(s, "langfuse.observation.usage_details"))
+                    .isEqualTo("{\"input\":5,\"output\":3,\"total\":8}");
+            assertThat(attr(s, "gen_ai.usage.total_tokens")).isEqualTo("8");
+        });
+        assertThat(chats).extracting(s -> attr(s, "spring_ai.langfuse.usage.validation"))
+                .containsExactlyInAnyOrder("matched", "mismatch");
+        assertThat(proof.spans()).filteredOn(s -> "embedding".equals(attr(s, TYPE))).singleElement()
+                .satisfies(s -> {
+                    assertThat(attr(s, "gen_ai.usage.input_tokens")).isEqualTo("3");
+                    assertThat(attr(s, "spring_ai.langfuse.usage.validation")).isNull();
+                });
+        assertThat(proof.spans()).filteredOn(s -> "tool".equals(attr(s, TYPE))).hasSize(1);
+        assertThat(proof.wire()).contains("spring_ai.langfuse.usage.validation", "mismatch")
+                .doesNotContain(QUERY, DOC, "private-fixture-tool-argument");
+    }
+
+    @Test
     @EnabledIfSystemProperty(named = "langfuse.rag.e2e", matches = "true")
     void ragWorkflowIsReadableOnRealLangfuse() throws Exception {
         for (Mode mode : List.of(Mode.OFFICIAL, Mode.P1_1, Mode.DEFAULT, Mode.CAPTURE, Mode.REDACTOR_FAILS, Mode.EMPTY,
-                Mode.EMBEDDING_FAILS, Mode.TOOL)) {
+                Mode.EMBEDDING_FAILS, Mode.TOOL, Mode.VALIDATED_TOOL)) {
             assertLangfuseReadBack(mode, run(mode, true));
         }
     }
@@ -274,7 +304,7 @@ class SpringAiNativeRagWorkflowTest {
                         .put("name", row.path("name").asText())
                         .put("parentId", row.path("parentObservationId").asText(null))
                         .put("level", row.path("level").asText());
-                if ("GENERATION".equals(type)) {
+                if ("GENERATION".equals(type) || "EMBEDDING".equals(type)) {
                     JsonNode usage = row.path("usageDetails");
                     entry.set("usage", usage);
                     if (!embedding.getSpanId().equals(id)) {
@@ -283,11 +313,11 @@ class SpringAiNativeRagWorkflowTest {
                 }
             }
             assertThat(queries).isOne();
-            assertThat(tools).isEqualTo(mode == Mode.TOOL ? 1 : 0);
-            if (mode == Mode.TOOL) {
-                // The real fixture returns 5/3 twice. Native 1.x reports the second response as cumulative.
-                assertThat(generationUsage).containsExactlyInAnyOrder("5:3", "10:6");
-                evidence.put("providerGenerationTokens", 16).put("reportedGenerationTokens", 24);
+            assertThat(tools).isEqualTo(mode.toolLoop() ? 1 : 0);
+            if (mode.toolLoop()) {
+                boolean validated = mode == Mode.VALIDATED_TOOL;
+                assertThat(generationUsage).containsExactlyInAnyOrder("5:3", validated ? "5:3" : "10:6");
+                evidence.put("providerGenerationTokens", 16).put("reportedGenerationTokens", validated ? 16 : 24);
             } else if (mode == Mode.EMBEDDING_FAILS) {
                 assertThat(generationUsage).isEmpty();
             } else {
@@ -301,7 +331,7 @@ class SpringAiNativeRagWorkflowTest {
             }
             if (mode != Mode.EMBEDDING_FAILS) {
                 JsonNode embedded = byId.get(embedding.getSpanId());
-                assertThat(embedded.path("type").asText()).isEqualTo("GENERATION");
+                assertThat(embedded.path("type").asText()).isEqualTo(mode == Mode.OFFICIAL ? "GENERATION" : "EMBEDDING");
                 assertThat(embedded.path("usageDetails").path("input").asInt(-1)).isEqualTo(3);
                 evidence.put("embeddingTokens", 3);
             }
@@ -426,7 +456,7 @@ class SpringAiNativeRagWorkflowTest {
         server.createContext("/v1/chat/completions", request -> {
             modelRequests.incrementAndGet();
             modelInput.set(new String(request.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            if (mode == Mode.TOOL && modelRequests.get() == 1) {
+            if (mode.toolLoop() && modelRequests.get() == 1) {
                 var call = JSON.createObjectNode().put("id", "fixture_call").put("type", "function");
                 call.putObject("function").put("name", "lookup_coupon").put("arguments",
                         JSON.createObjectNode().put("code", "private-fixture-tool-argument").toString());
@@ -485,8 +515,9 @@ class SpringAiNativeRagWorkflowTest {
             var registry = ObservationRegistry.create();
             var api = OpenAiApi.builder().baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
                     .apiKey("fixture-key").build();
-            var modelBuilder = OpenAiChatModel.builder().openAiApi(api).observationRegistry(registry);
-            if (mode == Mode.TOOL) {
+            var clientApi = mode == Mode.VALIDATED_TOOL ? SpringAiOpenAiObservability.instrument(api, registry) : api;
+            var modelBuilder = OpenAiChatModel.builder().openAiApi(clientApi).observationRegistry(registry);
+            if (mode.toolLoop()) {
                 var tool = FunctionToolCallback.builder("lookup_coupon", (CouponLookup lookup) -> {
                     assertThat(lookup.code()).isEqualTo("private-fixture-tool-argument");
                     toolCalls.incrementAndGet();
@@ -512,6 +543,9 @@ class SpringAiNativeRagWorkflowTest {
                                 SpringAiAutoConfiguration.class))
                         .withPropertyValues("langfuse.otel-mode=external",
                                 "langfuse.spring-ai.instrumentation=native");
+            }
+            if (mode == Mode.VALIDATED_TOOL) {
+                runner = runner.withPropertyValues("langfuse.spring-ai.usage-validation=true");
             }
             if (mode == Mode.P1_1) {
                 // Compare the same effective handlers as the P1-1 baseline without changing production configuration.
@@ -603,7 +637,7 @@ class SpringAiNativeRagWorkflowTest {
                             ? stream(prompt, registry, streamCompletion)
                             : prompt.call().content();
                     assertThat(answer).isEqualTo("eligible");
-                    if (mode == Mode.TOOL) {
+                    if (mode.toolLoop()) {
                         assertThat(modelRequests.get()).isEqualTo(2);
                         assertThat(toolCalls.get()).isOne();
                         assertThat(modelInput.get()).contains("fixture_call", "eligible");

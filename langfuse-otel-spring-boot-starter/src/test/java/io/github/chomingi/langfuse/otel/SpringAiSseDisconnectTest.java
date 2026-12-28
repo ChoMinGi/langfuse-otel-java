@@ -56,9 +56,12 @@ class SpringAiSseDisconnectTest {
         ChatModel model = new TracingSpringAiChatModel(delegate, langfuse);
         LangfuseOtelProperties properties = new LangfuseOtelProperties();
         properties.getContext().setCaptureUserId(true);
+        properties.getContext().setCaptureSessionId(true);
         LangfuseReactiveContextFilter filter = new LangfuseReactiveContextFilter(properties);
         MockServerWebExchange exchange = MockServerWebExchange.builder(MockServerHttpRequest.get("/chat"))
-                .principal(() -> "sse-user").build();
+                .principal(() -> "private-principal").build();
+        exchange.getAttributes().put(LangfuseReactiveContextFilter.USER_ID_ATTRIBUTE, "sse-user");
+        exchange.getAttributes().put(LangfuseReactiveContextFilter.SESSION_ID_ATTRIBUTE, "sse-conversation");
         StringBuilder wire = new StringBuilder();
         exchange.getResponse().setWriteHandler(body -> body.doOnNext(buffer -> {
             try {
@@ -88,6 +91,8 @@ class SpringAiSseDisconnectTest {
         assertThat(otel.getSpans()).singleElement().satisfies(span -> {
             assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.UNSET);
             assertThat(span.getAttributes().get(stringKey(LangfuseAttributes.TRACE_USER_ID))).isEqualTo("sse-user");
+            assertThat(span.getAttributes().get(stringKey(LangfuseAttributes.TRACE_SESSION_ID)))
+                    .isEqualTo("sse-conversation");
             assertThat(span.getAttributes().get(stringKey(LangfuseAttributes.OBSERVATION_OUTPUT))).isNull();
             assertThat(span.getAttributes().get(stringKey(LangfuseAttributes.OBSERVATION_STATUS_MESSAGE)))
                     .isEqualTo("cancelled");

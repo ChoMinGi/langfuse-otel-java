@@ -1,0 +1,9 @@
+build	scope	components	critical	high	findings
+before	starter	37	1	1	CRITICAL CVE-2026-59414 org.springframework.boot:spring-boot-autoconfigure 3.5.16, HIGH CVE-2026-59282 org.springframework:spring-beans 6.2.19
+before	host	20	1	1	CRITICAL CVE-2026-59414 org.springframework.boot:spring-boot-autoconfigure 3.5.16, HIGH CVE-2026-59282 org.springframework:spring-beans 6.2.19
+before	host-with-starter	37	1	1	CRITICAL CVE-2026-59414 org.springframework.boot:spring-boot-autoconfigure 3.5.16, HIGH CVE-2026-59282 org.springframework:spring-beans 6.2.19
+before	aggregate	149	2	2	CRITICAL CVE-2026-59414 org.springframework.boot:spring-boot-actuator-autoconfigure 3.5.16, CRITICAL CVE-2026-59414 org.springframework.boot:spring-boot-autoconfigure 3.5.16, HIGH CVE-2026-47889 org.springframework:spring-web 6.2.19, HIGH CVE-2026-59282 org.springframework:spring-beans 6.2.19
+after	starter	17	0	0	none
+after	host	20	1	1	CRITICAL CVE-2026-59414 org.springframework.boot:spring-boot-autoconfigure 3.5.16, HIGH CVE-2026-59282 org.springframework:spring-beans 6.2.19
+after	host-with-starter	36	1	1	CRITICAL CVE-2026-59414 org.springframework.boot:spring-boot-autoconfigure 3.5.16, HIGH CVE-2026-59282 org.springframework:spring-beans 6.2.19
+after	aggregate	148	2	2	CRITICAL CVE-2026-59414 org.springframework.boot:spring-boot-actuator-autoconfigure 3.5.16, CRITICAL CVE-2026-59414 org.springframework.boot:spring-boot-autoconfigure 3.5.16, HIGH CVE-2026-47889 org.springframework:spring-web 6.2.19, HIGH CVE-2026-59282 org.springframework:spring-beans 6.2.19

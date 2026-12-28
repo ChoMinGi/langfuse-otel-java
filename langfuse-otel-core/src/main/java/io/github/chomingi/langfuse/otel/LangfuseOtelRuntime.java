@@ -5,11 +5,11 @@ import java.util.Objects;
 import static io.github.chomingi.langfuse.otel.LangfuseOtelStatus.ExportState;
 import static io.github.chomingi.langfuse.otel.LangfuseOtelStatus.FlushState;
 import static io.github.chomingi.langfuse.otel.LangfuseOtelStatus.NoopReason;
+import static io.github.chomingi.langfuse.otel.LangfuseOtelStatus.ShutdownState;
 
 final class LangfuseOtelRuntime {
 
     private final boolean operationalSignalsAvailable;
-    private final boolean flushManaged;
     private final NoopReason noopReason;
 
     private ExportState exportState;
@@ -17,6 +17,7 @@ final class LangfuseOtelRuntime {
     private long queueDroppedSpanCount;
     private boolean queueDropsSinceLastSuccessfulExport;
 
+    private ShutdownState shutdownState;
     private FlushState lastFlushOutcome;
     private long flushSequence;
     private long latestFlushSequence;
@@ -25,15 +26,17 @@ final class LangfuseOtelRuntime {
     private long timedOutFlushCount;
 
     private LangfuseOtelRuntime(boolean operationalSignalsAvailable,
-                                boolean flushManaged,
+                                boolean lifecycleManaged,
                                 NoopReason noopReason) {
         this.operationalSignalsAvailable = operationalSignalsAvailable;
-        this.flushManaged = flushManaged;
         this.noopReason = Objects.requireNonNull(noopReason, "noopReason");
         this.exportState = operationalSignalsAvailable
                 ? ExportState.NOT_ATTEMPTED
                 : ExportState.NOT_MANAGED;
-        this.lastFlushOutcome = flushManaged
+        this.shutdownState = lifecycleManaged
+                ? ShutdownState.NOT_REQUESTED
+                : ShutdownState.NOT_MANAGED;
+        this.lastFlushOutcome = lifecycleManaged
                 ? FlushState.NOT_REQUESTED
                 : FlushState.NOT_MANAGED;
     }
@@ -42,8 +45,8 @@ final class LangfuseOtelRuntime {
         return new LangfuseOtelRuntime(true, true, NoopReason.NONE);
     }
 
-    static LangfuseOtelRuntime unmonitored(boolean flushManaged, NoopReason noopReason) {
-        return new LangfuseOtelRuntime(false, flushManaged, noopReason);
+    static LangfuseOtelRuntime unmonitored(boolean lifecycleManaged, NoopReason noopReason) {
+        return new LangfuseOtelRuntime(false, lifecycleManaged, noopReason);
     }
 
     synchronized void recordExportCompleted(boolean success, long spanCount) {
@@ -67,8 +70,18 @@ final class LangfuseOtelRuntime {
         queueDropsSinceLastSuccessfulExport = true;
     }
 
+    synchronized boolean beginShutdown() {
+        if (shutdownState != ShutdownState.NOT_REQUESTED) return false;
+        shutdownState = ShutdownState.IN_PROGRESS;
+        return true;
+    }
+
+    synchronized void completeShutdown(ShutdownState outcome) {
+        if (shutdownState == ShutdownState.IN_PROGRESS) shutdownState = outcome;
+    }
+
     synchronized long beginFlush() {
-        if (!flushManaged) {
+        if (shutdownState != ShutdownState.NOT_REQUESTED) {
             return -1L;
         }
         long sequence = ++flushSequence;
@@ -78,7 +91,7 @@ final class LangfuseOtelRuntime {
     }
 
     synchronized void completeFlush(long sequence, FlushState outcome) {
-        if (!flushManaged || sequence < 0) {
+        if (shutdownState == ShutdownState.NOT_MANAGED || sequence < 0) {
             return;
         }
         if (flushesInProgress > 0) {
@@ -111,7 +124,8 @@ final class LangfuseOtelRuntime {
                     queueDropsSinceLastSuccessfulExport,
                     visibleFlushState,
                     failedFlushCount,
-                    timedOutFlushCount);
+                    timedOutFlushCount,
+                    shutdownState);
         }
     }
 }

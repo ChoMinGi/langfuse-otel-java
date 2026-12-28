@@ -21,7 +21,7 @@ import java.util.List;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "langfuse.spring-ai", name = "instrumentation", havingValue = "native")
 @Import({SpringAiNativeRagConfiguration.VectorStoreConfiguration.class,
-        SpringAiNativeRagConfiguration.ChatClientConfiguration.class})
+        SpringAiNativeRagConfiguration.ChatClientConfiguration.class, SpringAiOpenAiUsageConfiguration.class})
 class SpringAiNativeObservationConfiguration {
 
     @Bean
@@ -69,6 +69,7 @@ class SpringAiNativeObservationConfiguration {
             }
         }
         return new SpringAiNativeObservationHandler(tracer, langfuseOtel,
-                environment.getProperty("langfuse.spring-ai.structured-content", Boolean.class, false));
+                environment.getProperty("langfuse.spring-ai.structured-content", Boolean.class, false),
+                environment.getProperty("langfuse.spring-ai.usage-validation", Boolean.class, false));
     }
 }

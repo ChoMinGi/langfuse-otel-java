@@ -9,6 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Role;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
@@ -16,12 +17,16 @@ import org.springframework.core.env.Environment;
 /**
  * Adds Langfuse tracing decorators to supported Spring AI model beans.
  */
+@Conditional(LegacyInstrumentationCondition.class)
 @AutoConfiguration(after = LangfuseOtelCoreAutoConfiguration.class)
 @ConditionalOnClass(name = "org.springframework.ai.chat.model.ChatModel")
 @ConditionalOnProperty(prefix = "langfuse", name = "enabled", havingValue = "true", matchIfMissing = true)
 @ConditionalOnBean(LangfuseOtel.class)
 @Import(SpringAiNativeObservationConfiguration.class)
 public class SpringAiAutoConfiguration {
+
+    /** Creates the configuration for Spring AI model instrumentation. */
+    public SpringAiAutoConfiguration() {}
 
     private enum InstrumentationMode { DECORATOR, NATIVE }
 

@@ -9,13 +9,19 @@ import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 
-import java.security.Principal;
-
 /**
- * Populates Reactor context with Langfuse authentication and session metadata.
+ * Populates Reactor context without resolving a session or a lazy principal.
+ * When capture is enabled, an earlier filter may supply non-blank string
+ * attributes derived from trusted application state.
  */
 @Order(Ordered.LOWEST_PRECEDENCE - 100)
 public class LangfuseReactiveContextFilter implements WebFilter {
+
+    /** Exchange attribute for an application-provided telemetry user ID. */
+    public static final String USER_ID_ATTRIBUTE = LangfuseReactiveContextFilter.class.getName() + ".userId";
+
+    /** Exchange attribute for a non-secret correlation ID. Never use a session credential. */
+    public static final String SESSION_ID_ATTRIBUTE = LangfuseReactiveContextFilter.class.getName() + ".sessionId";
 
     private final LangfuseOtelProperties properties;
 
@@ -30,39 +36,22 @@ public class LangfuseReactiveContextFilter implements WebFilter {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
-        Mono<Principal> principalMono = properties.getContext().isCaptureUserId()
-                ? exchange.getPrincipal().defaultIfEmpty(new AnonymousPrincipal())
-                : Mono.just(new AnonymousPrincipal());
-        Mono<String> sessionIdMono = properties.getContext().isCaptureSessionId()
-                ? exchange.getSession()
-                        .map(session -> session.getId() != null ? session.getId() : "")
-                        .defaultIfEmpty("")
-                : Mono.just("");
+        return Mono.defer(() -> {
+            LangfuseTraceContext.Builder builder = LangfuseTraceContext.builder()
+                    .environment(properties.getEnvironment());
+            LangfuseOtelProperties.RequestContext capture = properties.getContext();
+            if (capture.isCaptureUserId()
+                    && exchange.getAttribute(USER_ID_ATTRIBUTE) instanceof String userId && !userId.isBlank()) {
+                builder.userId(userId);
+            }
+            if (capture.isCaptureSessionId()
+                    && exchange.getAttribute(SESSION_ID_ATTRIBUTE) instanceof String sessionId && !sessionId.isBlank()) {
+                builder.sessionId(sessionId);
+            }
 
-        return Mono.zip(principalMono, sessionIdMono)
-                .flatMap(tuple -> {
-                    LangfuseTraceContext.Builder contextBuilder = LangfuseTraceContext.builder()
-                            .environment(properties.getEnvironment());
-                    Principal principal = tuple.getT1();
-                    if (!(principal instanceof AnonymousPrincipal)
-                            && principal.getName() != null && !principal.getName().isBlank()) {
-                        contextBuilder.userId(principal.getName());
-                    }
-                    String sessionId = tuple.getT2();
-                    if (!sessionId.isEmpty()) {
-                        contextBuilder.sessionId(sessionId);
-                    }
-                    LangfuseTraceContext traceContext = contextBuilder.build();
-
-                    return chain.filter(exchange)
-                            .contextWrite(context -> context.put(LangfuseContext.reactorContextKey(), traceContext));
-                });
-    }
-
-    private static class AnonymousPrincipal implements Principal {
-        @Override
-        public String getName() {
-            return null;
-        }
+            LangfuseTraceContext traceContext = builder.build();
+            return chain.filter(exchange)
+                    .contextWrite(context -> context.put(LangfuseContext.reactorContextKey(), traceContext));
+        });
     }
 }

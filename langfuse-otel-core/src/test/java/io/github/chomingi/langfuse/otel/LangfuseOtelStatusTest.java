@@ -30,6 +30,7 @@ class LangfuseOtelStatusTest {
         try (LangfuseOtel noop = LangfuseOtel.builder().build();
              LangfuseOtel external = LangfuseOtel.externalBuilder(OpenTelemetry.noop()).build()) {
             LangfuseOtelStatus noopStatus = noop.getStatus();
+            assertThat(noopStatus.getShutdownState()).isEqualTo(LangfuseOtelStatus.ShutdownState.NOT_MANAGED);
             assertThat(noopStatus.getOpenTelemetryOwnership()).isEqualTo(NONE);
             assertThat(noopStatus.isNoopFallback()).isTrue();
             assertThat(noopStatus.getNoopReason()).isEqualTo(MISSING_CREDENTIALS);
@@ -39,6 +40,7 @@ class LangfuseOtelStatusTest {
                     .isEqualTo(LangfuseOtelStatus.FlushState.NOT_MANAGED);
 
             LangfuseOtelStatus externalStatus = external.getStatus();
+            assertThat(externalStatus.getShutdownState()).isEqualTo(LangfuseOtelStatus.ShutdownState.NOT_MANAGED);
             assertThat(externalStatus.getOpenTelemetryOwnership()).isEqualTo(EXTERNAL);
             assertThat(externalStatus.isNoopFallback()).isFalse();
             assertThat(externalStatus.isOperationalSignalsAvailable()).isFalse();
@@ -139,6 +141,28 @@ class LangfuseOtelStatusTest {
         assertThat(thread.isAlive()).isFalse();
         assertThat(state.get()).isEqualTo(LangfuseOtelStatus.FlushState.FAILED);
         assertThat(interrupted.get()).isTrue();
+    }
+
+    @Test
+    void shutdownAndAnEarlierFlushCompleteIndependently() {
+        LangfuseOtelRuntime runtime = LangfuseOtelRuntime.managed();
+        var before = runtime.snapshot(OWNED, false);
+        long sequence = runtime.beginFlush();
+        assertThat(runtime.beginShutdown()).isTrue();
+        assertThat(runtime.beginShutdown()).isFalse();
+        assertThat(runtime.beginFlush()).isNegative();
+        runtime.completeShutdown(LangfuseOtelStatus.ShutdownState.TIMED_OUT);
+        var afterClose = runtime.snapshot(OWNED, false);
+        runtime.completeFlush(sequence, LangfuseOtelStatus.FlushState.FAILED);
+        runtime.completeShutdown(LangfuseOtelStatus.ShutdownState.SUCCEEDED);
+
+        assertThat(before.getShutdownState()).isEqualTo(LangfuseOtelStatus.ShutdownState.NOT_REQUESTED);
+        assertThat(afterClose.getFlushState()).isEqualTo(LangfuseOtelStatus.FlushState.IN_PROGRESS);
+        var afterFlush = runtime.snapshot(OWNED, false);
+        assertThat(afterFlush.getShutdownState()).isEqualTo(LangfuseOtelStatus.ShutdownState.TIMED_OUT);
+        assertThat(afterFlush.getFlushState()).isEqualTo(LangfuseOtelStatus.FlushState.FAILED);
+        assertThat(afterFlush.getFailedFlushCount()).isOne();
+        assertThat(afterFlush.getTimedOutFlushCount()).isZero();
     }
 
     @Test

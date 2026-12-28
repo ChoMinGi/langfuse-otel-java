@@ -4,6 +4,7 @@ import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
+import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporterBuilder;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.resources.Resource;
@@ -60,7 +61,6 @@ public class LangfuseOtel implements AutoCloseable {
 
     private final SdkTracerProvider ownedTracerProvider;
     private final Object lifecycleLock = new Object();
-    private boolean shutdownStarted;
     private final Tracer tracer;
     private final Object langfuseClient;
     private final boolean noop;
@@ -336,22 +336,24 @@ public class LangfuseOtel implements AutoCloseable {
     /**
      * Creates a synchronous, thread-bound trace scope. The caller must close it on the creating
      * thread, after its children, using try-with-resources or {@code end()}.
+     * On a no-op client, fluent setters leave the active trace's metadata unchanged.
      *
      * @param name trace name
      * @return the new trace
      */
     public LangfuseTrace trace(String name) {
-        return new LangfuseTrace(tracer, name);
+        return new LangfuseTrace(tracer, name, noop);
     }
 
     /**
-     * Creates a trace, runs an action, and closes the trace.
+     * Opens a scope with {@link #trace(String)}, runs the action, and closes the trace.
+     * A no-op client still runs the action.
      *
      * @param name trace name
      * @param action action to run; runtime exceptions propagate after recording
      */
     public void trace(String name, Consumer<LangfuseTrace> action) {
-        try (LangfuseTrace trace = new LangfuseTrace(tracer, name)) {
+        try (LangfuseTrace trace = trace(name)) {
             try {
                 action.accept(trace);
             } catch (Exception e) {
@@ -373,8 +375,8 @@ public class LangfuseOtel implements AutoCloseable {
                 CompletableResultCode result;
                 // Submit before shutdown can stop the batch worker, but never hold the lock while waiting.
                 synchronized (lifecycleLock) {
-                    if (shutdownStarted) return;
                     sequence = runtime.beginFlush();
+                    if (sequence < 0) return;
                     result = ownedTracerProvider.forceFlush();
                 }
                 runtime.completeFlush(sequence, awaitFlush(result, 10, TimeUnit.SECONDS));
@@ -403,15 +405,33 @@ public class LangfuseOtel implements AutoCloseable {
                 : LangfuseOtelStatus.FlushState.FAILED;
     }
 
-    /** Shuts down only the internally owned SDK; the application retains external lifecycle control. */
+    /**
+     * Shuts down the internally owned tracer provider, waiting up to ten seconds for completion.
+     * Only the first call initiates shutdown. See {@link LangfuseOtelStatus#getShutdownState()}
+     * for its local outcome. Applications retain lifecycle control of external providers.
+     */
     @Override
     public void close() {
-        if (openTelemetryOwnership == OpenTelemetryOwnership.OWNED && ownedTracerProvider != null) {
-            synchronized (lifecycleLock) {
-                if (shutdownStarted) return;
-                shutdownStarted = true;
+        closeOwnedProvider(10, TimeUnit.SECONDS);
+    }
+
+    void closeOwnedProvider(long timeout, TimeUnit unit) {
+        if (openTelemetryOwnership != OpenTelemetryOwnership.OWNED || ownedTracerProvider == null) return;
+        synchronized (lifecycleLock) {
+            if (!runtime.beginShutdown()) return;
+        }
+        LangfuseOtelStatus.ShutdownState outcome = LangfuseOtelStatus.ShutdownState.FAILED;
+        try {
+            CompletableResultCode result = ownedTracerProvider.shutdown();
+            if (result == null) return;
+            result.join(timeout, unit);
+            if (result.isDone()) {
+                if (result.isSuccess()) outcome = LangfuseOtelStatus.ShutdownState.SUCCEEDED;
+            } else if (!Thread.currentThread().isInterrupted()) {
+                outcome = LangfuseOtelStatus.ShutdownState.TIMED_OUT;
             }
-            ownedTracerProvider.shutdown().join(10, TimeUnit.SECONDS);
+        } finally {
+            runtime.completeShutdown(outcome);
         }
     }
 
@@ -545,6 +565,60 @@ public class LangfuseOtel implements AutoCloseable {
         }
 
         /**
+         * Resolves the same validated destination used by the owned SDK.
+         *
+         * @return absolute OTLP traces endpoint
+         */
+        public String otlpTracesEndpoint() {
+            return buildOtlpEndpoint(host, allowInsecureHttpForDevelopment);
+        }
+
+        /**
+         * Builds only the authenticated exporter for a host-managed trace pipeline.
+         * The caller owns its shutdown. This method always rejects missing credentials.
+         *
+         * @param timeout HTTP export timeout
+         * @return an HTTP exporter with the configured Langfuse credentials
+         */
+        public OtlpHttpSpanExporter buildSpanExporter(java.time.Duration timeout) {
+            if ((projectId == null && (publicKey == null || publicKey.isBlank()))
+                    || secretKey == null || secretKey.isBlank()) {
+                throw new IllegalArgumentException("Missing Langfuse credentials");
+            }
+            return exporterBuilder().setTimeout(timeout).build();
+        }
+
+        private OtlpHttpSpanExporterBuilder exporterBuilder() {
+            boolean bearer = projectId != null;
+            String endpoint = otlpTracesEndpoint();
+            String authHeader;
+            if (bearer) {
+                if (publicKey != null && !publicKey.isEmpty()) {
+                    throw new IllegalArgumentException("Configure publicKey (Basic) or projectId (Bearer), not both");
+                }
+                if (!projectId.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) {
+                    throw new IllegalArgumentException("projectId must be a valid non-empty header identifier");
+                }
+                if (!secretKey.matches("[A-Za-z0-9._~+/\\-]+=*")) {
+                    throw new IllegalArgumentException("secretKey must be a valid Bearer token");
+                }
+                authHeader = "Bearer " + secretKey;
+            } else {
+                authHeader = "Basic " + Base64.getEncoder()
+                        .encodeToString((publicKey + ":" + secretKey).getBytes(StandardCharsets.UTF_8));
+            }
+
+            var exporterBuilder = OtlpHttpSpanExporter.builder()
+                    .setEndpoint(endpoint)
+                    .addHeader("Authorization", authHeader)
+                    .addHeader("x-langfuse-ingestion-version", "4");
+            if (bearer) {
+                exporterBuilder.addHeader("langfuse-project-id", projectId);
+            }
+            return exporterBuilder;
+        }
+
+        /**
          * Builds the integration.
          *
          * @return an active integration, or a no-op instance when fail-safe construction recovers
@@ -581,37 +655,12 @@ public class LangfuseOtel implements AutoCloseable {
             OtlpHttpSpanExporter exporter = null;
             SdkTracerProvider tracerProvider = null;
             try {
-                String endpoint = buildOtlpEndpoint(host, allowInsecureHttpForDevelopment);
-                String authHeader;
-                if (bearer) {
-                    if (publicKey != null && !publicKey.isEmpty()) {
-                        throw new IllegalArgumentException("Configure publicKey (Basic) or projectId (Bearer), not both");
-                    }
-                    if (!projectId.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")) {
-                        throw new IllegalArgumentException("projectId must be a valid non-empty header identifier");
-                    }
-                    if (!secretKey.matches("[A-Za-z0-9._~+/\\-]+=*")) {
-                        throw new IllegalArgumentException("secretKey must be a valid Bearer token");
-                    }
-                    authHeader = "Bearer " + secretKey;
-                } else {
-                    authHeader = "Basic " + Base64.getEncoder()
-                            .encodeToString((publicKey + ":" + secretKey).getBytes(StandardCharsets.UTF_8));
-                }
-
+                var exporterBuilder = exporterBuilder();
                 LangfuseOtelRuntime runtime = LangfuseOtelRuntime.managed();
                 LangfuseOtelRuntimeMeterProvider runtimeMeterProvider =
                         new LangfuseOtelRuntimeMeterProvider(runtime);
 
-                var exporterBuilder = OtlpHttpSpanExporter.builder()
-                        .setEndpoint(endpoint)
-                        .addHeader("Authorization", authHeader)
-                        .addHeader("x-langfuse-ingestion-version", "4")
-                        .setMeterProvider(runtimeMeterProvider);
-                if (bearer) {
-                    exporterBuilder.addHeader("langfuse-project-id", projectId);
-                }
-                exporter = exporterBuilder.build();
+                exporter = exporterBuilder.setMeterProvider(runtimeMeterProvider).build();
 
                 ResourceBuilder resourceBuilder = Resource.builder()
                         .put("service.name", serviceName);

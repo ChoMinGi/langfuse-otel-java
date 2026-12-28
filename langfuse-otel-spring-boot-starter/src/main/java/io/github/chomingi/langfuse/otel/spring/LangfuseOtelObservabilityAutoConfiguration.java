@@ -17,6 +17,9 @@ import org.springframework.context.annotation.Configuration;
 @ConditionalOnProperty(prefix = "langfuse", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class LangfuseOtelObservabilityAutoConfiguration {
 
+    /** Creates the configuration for runtime health and metrics. */
+    public LangfuseOtelObservabilityAutoConfiguration() {}
+
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass({HealthIndicator.class, ConditionalOnEnabledHealthIndicator.class})
     @ConditionalOnBean(LangfuseOtel.class)

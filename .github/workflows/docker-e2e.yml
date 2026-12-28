@@ -49,6 +49,10 @@ jobs:
           phase: restore
           scope: docker-framework-jdk17
 
+      - name: Test the 4.97.0 evidence checks
+        if: inputs.langfuse_version == '4.97.0'
+        run: bash e2e/langfuse-docker/test-evidence.sh
+
       - name: Run the disposable Langfuse stack and framework read-back
         env:
           LANGFUSE_E2E_VERSION: ${{ inputs.langfuse_version }}
@@ -65,6 +69,10 @@ jobs:
               | sed 's/^P1_TOOL_EVIDENCE //' > "$RUNNER_TEMP/langfuse-tool-evidence.jsonl"
             grep '^P1_RAG_EVIDENCE ' "$RUNNER_TEMP/langfuse-docker-e2e.log" \
               | sed 's/^P1_RAG_EVIDENCE //' > "$RUNNER_TEMP/langfuse-rag-evidence.jsonl"
+            jq -Rnec -f e2e/langfuse-docker/rich-evidence.jq "$RUNNER_TEMP/langfuse-docker-e2e.log" \
+              > "$RUNNER_TEMP/langfuse-rich-evidence.jsonl"
+            jq -Rnec --arg commit "$(git rev-parse HEAD)" -f e2e/langfuse-docker/dual-evidence.jq \
+              "$RUNNER_TEMP/langfuse-docker-e2e.log" > "$RUNNER_TEMP/langfuse-dual-evidence.jsonl"
           fi
 
       - name: Keep sanitized Docker comparison evidence

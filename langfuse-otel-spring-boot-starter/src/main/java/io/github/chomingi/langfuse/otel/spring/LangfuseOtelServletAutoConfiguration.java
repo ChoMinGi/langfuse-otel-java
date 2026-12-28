@@ -22,6 +22,9 @@ import org.springframework.context.annotation.Bean;
 @ConditionalOnBean(LangfuseOtel.class)
 public class LangfuseOtelServletAutoConfiguration {
 
+    /** Creates the servlet request context configuration. */
+    public LangfuseOtelServletAutoConfiguration() {}
+
     /**
      * Creates the servlet filter that propagates request-derived Langfuse context.
      *

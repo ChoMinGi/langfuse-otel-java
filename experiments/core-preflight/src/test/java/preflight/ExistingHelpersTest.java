@@ -198,12 +198,24 @@ class ExistingHelpersTest {
         span.end(); assertNull(attr(OBSERVATION_INPUT));
     }
     static class SyntheticVmError extends VirtualMachineError { private static final long serialVersionUID = 1L; }
-    @Test void endedSpanStillRunsUserRedactor() {
+    @Test void activeSpanRedactsOnceAndEndedSpanSkipsLateCapture() {
         AtomicInteger calls = new AtomicInteger();
         lf = LangfuseOtel.externalBuilder(sdk).contentCapturePolicy(ContentCapturePolicy.builder()
                 .captureOutput(true).redactor((type, text) -> { calls.incrementAndGet(); return text; }).build()).build();
-        Span span = start(); span.end(); lf.recordOutput(span, "late");
-        assertEquals(1, calls.get()); assertNull(attr(OBSERVATION_OUTPUT));
+        Span active = start();
+        lf.recordOutput(active, "active");
+        active.end();
+        assertEquals(1, calls.get());
+        assertEquals("active", attr(OBSERVATION_OUTPUT));
+
+        // #81 prevents all content callbacks on a non-recording span.
+        Span ended = start();
+        ended.end();
+        lf.recordOutput(ended, new Object() {
+            @Override public String toString() { fail("must not convert late output"); return ""; }
+        });
+        assertEquals(1, calls.get());
+        assertNull(attr(OBSERVATION_OUTPUT));
     }
     @Test void redactionConcurrentWithEndLosesValueWithoutBlockingEnd() throws Exception {
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);

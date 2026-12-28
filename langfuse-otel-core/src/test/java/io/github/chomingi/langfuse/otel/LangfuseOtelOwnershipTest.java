@@ -16,7 +16,9 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
+import static io.github.chomingi.langfuse.otel.LangfuseOtelStatus.ShutdownState;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -62,6 +64,7 @@ class LangfuseOtelOwnershipTest {
         langfuse.flush();
         assertThat(langfuse.getStatus().getFlushState()).isEqualTo(LangfuseOtelStatus.FlushState.NOT_MANAGED);
 
+        assertThat(langfuse.getStatus().getShutdownState()).isEqualTo(ShutdownState.NOT_MANAGED);
         Tracer applicationTracer = externalOpenTelemetry.getTracer("application-after-langfuse-close");
         applicationTracer.spanBuilder("application-span").startSpan().end();
 
@@ -84,6 +87,7 @@ class LangfuseOtelOwnershipTest {
         client.close();
         LangfuseOtelStatus status = client.getStatus();
         assertThat(status.getFlushState()).isEqualTo(LangfuseOtelStatus.FlushState.SUCCEEDED);
+        assertThat(status.getShutdownState()).isEqualTo(ShutdownState.SUCCEEDED);
         assertThat(status.getFailedFlushCount()).isZero();
         assertThat(status.getTimedOutFlushCount()).isZero();
     }
@@ -105,15 +109,83 @@ class LangfuseOtelOwnershipTest {
         try {
             var close = worker.submit(client::close);
             assertThat(shuttingDown.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(client.getStatus().getShutdownState()).isEqualTo(ShutdownState.IN_PROGRESS);
+            assertTimeoutPreemptively(Duration.ofSeconds(3), client::close);
+            assertThat(client.getStatus().getShutdownState()).isEqualTo(ShutdownState.IN_PROGRESS);
             assertTimeoutPreemptively(Duration.ofSeconds(3), client::flush);
             assertThat(client.getStatus().getFlushState()).isEqualTo(LangfuseOtelStatus.FlushState.NOT_REQUESTED);
             release.succeed();
             close.get(5, TimeUnit.SECONDS);
+            assertThat(client.getStatus().getShutdownState()).isEqualTo(ShutdownState.SUCCEEDED);
         } finally {
             release.succeed();
             worker.shutdownNow();
             client.close();
         }
+    }
+
+    @Test
+    void failedShutdownDoesNotInventAnExplicitFlushOrChangeOnRepeatedClose() {
+        LangfuseOtel client = owned(CompletableResultCode::ofFailure);
+        assertThat(client.getStatus().getShutdownState()).isEqualTo(ShutdownState.NOT_REQUESTED);
+        client.close();
+        client.close();
+        client.flush();
+        assertThat(client.getStatus().getShutdownState()).isEqualTo(ShutdownState.FAILED);
+        assertThat(client.getStatus().getFlushState()).isEqualTo(LangfuseOtelStatus.FlushState.NOT_REQUESTED);
+        assertThat(client.getStatus().getFailedFlushCount()).isZero();
+    }
+
+    @Test
+    void timeoutIsFinalEvenWhenTheProviderLaterSucceeds() {
+        CompletableResultCode pending = new CompletableResultCode();
+        LangfuseOtel client = owned(() -> pending);
+        client.closeOwnedProvider(0, TimeUnit.NANOSECONDS);
+        assertThat(client.getStatus().getShutdownState()).isEqualTo(ShutdownState.TIMED_OUT);
+        pending.succeed();
+        client.close();
+        assertThat(client.getStatus().getShutdownState()).isEqualTo(ShutdownState.TIMED_OUT);
+        assertThat(client.getStatus().getTimedOutFlushCount()).isZero();
+    }
+
+    @Test
+    void shutdownExceptionIsReportedAndPropagatedOnlyOnTheFirstCall() {
+        IllegalStateException failure = new IllegalStateException("synthetic");
+        LangfuseOtel client = owned(() -> { throw failure; });
+        assertThatThrownBy(client::close).isSameAs(failure);
+        client.close();
+        assertThat(client.getStatus().getShutdownState()).isEqualTo(ShutdownState.FAILED);
+    }
+
+    @Test
+    void interruptedShutdownWaitIsFailedWithoutClearingTheInterrupt() {
+        CompletableResultCode pending = new CompletableResultCode();
+        LangfuseOtel client = owned(() -> pending);
+        try {
+            Thread.currentThread().interrupt();
+            client.closeOwnedProvider(1, TimeUnit.SECONDS);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            assertThat(client.getStatus().getShutdownState()).isEqualTo(ShutdownState.FAILED);
+        } finally {
+            Thread.interrupted();
+            pending.succeed();
+        }
+    }
+
+    @Test
+    void closingNoopDoesNotClaimShutdownSuccess() {
+        LangfuseOtel client = LangfuseOtel.builder().build();
+        client.close();
+        assertThat(client.getStatus().getShutdownState()).isEqualTo(ShutdownState.NOT_MANAGED);
+    }
+
+    private static LangfuseOtel owned(Supplier<CompletableResultCode> shutdown) {
+        var provider = SdkTracerProvider.builder().addSpanProcessor(new LangfuseContextSpanProcessor() {
+            @Override public CompletableResultCode shutdown() {
+                return shutdown.get();
+            }
+        }).build();
+        return new LangfuseOtel(provider, OpenTelemetrySdk.builder().setTracerProvider(provider).build(), null, false);
     }
 
     @Test

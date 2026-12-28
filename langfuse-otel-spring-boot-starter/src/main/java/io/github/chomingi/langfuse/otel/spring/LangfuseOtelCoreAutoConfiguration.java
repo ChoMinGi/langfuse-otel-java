@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
+import static io.github.chomingi.langfuse.otel.spring.LangfuseOtelProperties.OpenTelemetryMode.ADDITIONAL;
 import static io.github.chomingi.langfuse.otel.spring.LangfuseOtelProperties.OpenTelemetryMode.AUTO;
 import static io.github.chomingi.langfuse.otel.spring.LangfuseOtelProperties.OpenTelemetryMode.EXTERNAL;
 
@@ -33,6 +34,9 @@ import static io.github.chomingi.langfuse.otel.spring.LangfuseOtelProperties.Ope
 public class LangfuseOtelCoreAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(LangfuseOtelCoreAutoConfiguration.class);
+
+    /** Creates the configuration for the Langfuse client and its extensions. */
+    public LangfuseOtelCoreAutoConfiguration() {}
 
     /**
      * Creates a Langfuse client from application properties and available extension beans.
@@ -107,9 +111,10 @@ public class LangfuseOtelCoreAutoConfiguration {
             throw new IllegalStateException("langfuse.otel-mode must not be null");
         }
 
-        boolean useExternal = otelMode == EXTERNAL
+        boolean requireExternal = otelMode == EXTERNAL || otelMode == ADDITIONAL;
+        boolean useExternal = requireExternal
                 || (otelMode == AUTO && externalOpenTelemetry != null);
-        if ((otelMode == EXTERNAL && externalOpenTelemetry == null)
+        if ((requireExternal && externalOpenTelemetry == null)
                 || (otelMode == AUTO && !externalOpenTelemetryBeans.isEmpty()
                 && externalOpenTelemetry == null)) {
             throw new IllegalStateException("langfuse.otel-mode=" + otelMode.name().toLowerCase(Locale.ROOT)
@@ -120,10 +125,12 @@ public class LangfuseOtelCoreAutoConfiguration {
 
         LangfuseOtel.Builder builder;
         if (useExternal) {
-            log.warn("Using the application OpenTelemetry bean. The starter will not create a Langfuse exporter, "
-                    + "and standalone public-key, secret-key, project-id, host, and service settings are not applied. "
-                    + "Ensure the application pipeline exports OTLP traces to Langfuse, or set "
-                    + "langfuse.otel-mode=standalone.");
+            if (otelMode != ADDITIONAL) {
+                log.warn("Using the application OpenTelemetry bean. The starter will not create a Langfuse exporter, "
+                        + "and standalone public-key, secret-key, project-id, host, and service settings are not applied. "
+                        + "Ensure the application pipeline exports OTLP traces to Langfuse, or set "
+                        + "langfuse.otel-mode=standalone.");
+            }
             builder = LangfuseOtel.externalBuilder(externalOpenTelemetry);
         } else {
             builder = LangfuseOtel.builder()

@@ -80,7 +80,11 @@ jobs:
           test -s langfuse-otel-core/target/jacoco.exec
           test -s langfuse-otel-core/target/site/jacoco/jacoco.xml
           test -s langfuse-otel-spring-boot-starter/target/jacoco.exec
+          test -s langfuse-otel-spring-autoconfigure/target/jacoco.exec
+          test -s langfuse-otel-spring-boot4-starter/target/jacoco.exec
           test -s langfuse-otel-spring-boot-starter/target/site/jacoco/jacoco.xml
+          test -s langfuse-otel-spring-autoconfigure/target/site/jacoco/jacoco.xml
+          test -s langfuse-otel-spring-boot4-starter/target/site/jacoco/jacoco.xml
 
       - name: Save Maven release cache
         uses: ./.github/actions/maven-cache
@@ -213,6 +217,9 @@ jobs:
       - name: Compile Spring AI Ollama consumer
         run: ./mvnw -B -ntp -f examples/spring-ai-ollama-example/pom.xml -DskipTests verify
 
+      - name: Check Boot 3 starter dependencies without a host BOM
+        run: ./mvnw -B -ntp -f consumer-tests/boot3-dependency-consumer/pom.xml verify
+
       - name: Verify Spring AI consumer (external and standalone, 1.0.9)
         run: ./mvnw -B -ntp -f consumer-tests/spring-boot-consumer/pom.xml verify
 
@@ -234,6 +241,13 @@ jobs:
 
       - name: Verify explicit observation consumer
         run: ./mvnw -B -ntp -f consumer-tests/core-observation-consumer/pom.xml verify
+
+      - name: Verify installed Boot 3 and Boot 4 starters
+        timeout-minutes: 10
+        run: |
+          export JDK_17_HOME="$JAVA_HOME" PROBE_JDKS=17
+          export PROBE_OUTPUT="$RUNNER_TEMP/dual-spring" PROBE_TAIL="$HOME/.m2/repository"
+          bash consumer-tests/dual-spring/matrix.sh
 
       - name: Verify owned pipeline fault and measurement contracts
         timeout-minutes: 5

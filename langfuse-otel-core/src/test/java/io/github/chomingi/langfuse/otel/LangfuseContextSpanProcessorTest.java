@@ -37,7 +37,7 @@ class LangfuseContextSpanProcessorTest {
         OpenTelemetrySdk otelSdk = OpenTelemetrySdk.builder()
                 .setTracerProvider(tracerProvider)
                 .build();
-        langfuse = new LangfuseOtel(tracerProvider, otelSdk, null, true);
+        langfuse = new LangfuseOtel(tracerProvider, otelSdk, null, false);
     }
 
     @AfterEach
@@ -541,6 +541,125 @@ class LangfuseContextSpanProcessorTest {
         try (Scope ignored = LangfuseContext.storeIn(Context.root(), secondRequest).makeCurrent()) {
             assertThat(LangfuseContext.getUserId()).isEqualTo("second-request");
         }
+    }
+
+    @Test
+    void wrappedCallbackKeepsItsParentWithoutBorrowingManagedRequestMetadata() {
+        Span parent = langfuse.getTracer().spanBuilder("callback-parent").setNoParent().startSpan();
+        Context callback = Context.root().with(parent);
+        LangfuseTraceContext outer = LangfuseTraceContext.builder()
+                .userId("outer").sessionId("session").tags("outer-tag").environment("prod")
+                .traceName("outer-trace").metadata("tenant", "outer").version("v1").release("r1").build();
+        try (Scope ignored = LangfuseContext.makeCurrent(outer)) {
+            LangfuseContext.setUserId("updated");
+            callback.wrap(() -> {
+                langfuse.getTracer().spanBuilder("raw-callback").startSpan().end();
+                langfuse.trace("wrapped-callback", trace -> trace.generation("generation", gen -> {}));
+            }).run();
+            assertThat(LangfuseContext.getUserId()).isEqualTo("updated");
+        } finally {
+            parent.end();
+        }
+
+        for (String name : List.of("raw-callback", "wrapped-callback", "generation")) {
+            SpanData span = findSpan(name);
+            assertThat(span.getTraceId()).isEqualTo(parent.getSpanContext().getTraceId());
+            assertThat(span.getParentSpanId()).isEqualTo(name.equals("generation")
+                    ? findSpan("wrapped-callback").getSpanId() : parent.getSpanContext().getSpanId());
+            assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.TRACE_USER_ID))).isNull();
+            assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.TRACE_SESSION_ID))).isNull();
+            assertThat(span.getAttributes().get(AttributeKey.stringArrayKey(LangfuseAttributes.TRACE_TAGS))).isNull();
+            assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.ENVIRONMENT))).isNull();
+            assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.TRACE_METADATA + ".tenant")))
+                    .isNull();
+            assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.VERSION))).isNull();
+            assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.RELEASE))).isNull();
+            assertThat(span.getAttributes().get(AttributeKey.stringKey(LangfuseAttributes.TRACE_NAME)))
+                    .isEqualTo(name.equals("raw-callback") ? null : "wrapped-callback");
+        }
+    }
+
+    @Test
+    void independentContextCannotReadOrOverwriteOuterThreadLocals() {
+        LangfuseTraceContext outer = LangfuseTraceContext.builder()
+                .userId("outer").sessionId("session").tags("tag").environment("prod")
+                .metadata("tenant", "outer").build();
+        try (Scope ignored = LangfuseContext.makeCurrent(outer)) {
+            LangfuseContext.setUserId("updated");
+            Context.root().wrap(() -> {
+                assertThat(LangfuseContext.getUserId()).isNull();
+                assertThat(LangfuseContext.getSessionId()).isNull();
+                assertThat(LangfuseContext.getTags()).isEmpty();
+                assertThat(LangfuseContext.getEnvironment()).isNull();
+                LangfuseContext.setUserId("other");
+                LangfuseContext.setSessionId("other");
+                LangfuseContext.setTags("other");
+                LangfuseContext.setEnvironment("other");
+                assertThat(LangfuseContext.current().getMetadata()).isEmpty();
+            }).run();
+            assertThat(LangfuseContext.getUserId()).isEqualTo("updated");
+            Context.root().wrap(LangfuseContext::clear).run();
+            assertThat(LangfuseContext.getUserId()).isEqualTo("updated");
+            assertThat(LangfuseContext.getSessionId()).isEqualTo("session");
+            assertThat(LangfuseContext.getTags()).containsExactly("tag");
+            assertThat(LangfuseContext.getEnvironment()).isEqualTo("prod");
+        }
+    }
+
+    @Test
+    void independentCallbackCanInstallItsOwnMetadataAndOverrides() {
+        LangfuseTraceContext outer = LangfuseTraceContext.builder().userId("outer").sessionId("outer-session").build();
+        LangfuseTraceContext inner = LangfuseTraceContext.builder().userId("inner").build();
+        try (Scope ignored = LangfuseContext.makeCurrent(outer)) {
+            LangfuseContext.setUserId("outer-updated");
+            LangfuseContext.storeIn(Context.root(), inner).wrap(() -> {
+                assertThat(LangfuseContext.getUserId()).isEqualTo("inner");
+                assertThat(LangfuseContext.getSessionId()).isNull();
+                try (Scope nested = LangfuseContext.makeCurrent(inner)) {
+                    LangfuseContext.setUserId("inner-updated");
+                    langfuse.getTracer().spanBuilder("inner-child").startSpan().end();
+                }
+                assertThat(LangfuseContext.getUserId()).isEqualTo("inner");
+            }).run();
+            assertThat(LangfuseContext.getUserId()).isEqualTo("outer-updated");
+            assertThat(LangfuseContext.getSessionId()).isEqualTo("outer-session");
+        }
+        SpanData child = findSpan("inner-child");
+        assertThat(child.getAttributes().get(AttributeKey.stringKey("user.id"))).isEqualTo("inner-updated");
+        assertThat(child.getAttributes().get(AttributeKey.stringKey("session.id"))).isNull();
+    }
+
+    @Test
+    void standaloneSettersStillApplyToAChildOfTheCurrentSpan() {
+        Span parent = langfuse.getTracer().spanBuilder("parent").startSpan();
+        try (Scope ignored = parent.makeCurrent()) {
+            LangfuseContext.setUserId("legacy");
+            langfuse.getTracer().spanBuilder("legacy-child").startSpan().end();
+        } finally {
+            parent.end();
+        }
+        assertThat(findSpan("legacy-child").getAttributes().get(AttributeKey.stringKey("user.id")))
+                .isEqualTo("legacy");
+    }
+
+    @Test
+    void sameRequestChildKeepsManagedOverridesAcrossAnIndependentCallback() {
+        LangfuseTraceContext outer = LangfuseTraceContext.builder().userId("initial").build();
+        try (Scope ignored = LangfuseContext.makeCurrent(outer)) {
+            LangfuseContext.setUserId("updated");
+            Span child = langfuse.getTracer().spanBuilder("same-request").startSpan();
+            try (Scope childScope = child.makeCurrent()) {
+                assertThat(LangfuseContext.getUserId()).isEqualTo("updated");
+                Context.root().wrap(LangfuseContext::clear).run();
+                langfuse.getTracer().spanBuilder("same-request-child").startSpan().end();
+                LangfuseContext.setUserId("after");
+            } finally {
+                child.end();
+            }
+            assertThat(LangfuseContext.getUserId()).isEqualTo("after");
+        }
+        assertThat(findSpan("same-request-child").getAttributes().get(AttributeKey.stringKey("user.id")))
+                .isEqualTo("updated");
     }
 
     @Test

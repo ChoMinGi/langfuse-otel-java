@@ -1,5 +1,8 @@
 package io.github.chomingi.langfuse.otel.spring;
 
+import io.github.chomingi.langfuse.otel.LangfuseAttributes;
+import io.opentelemetry.api.trace.Span;
+
 import java.util.StringJoiner;
 
 /** Encodes exclusive Langfuse buckets for APIs known to report inclusive base counts. */
@@ -28,7 +31,13 @@ final class ModelUsageDetails {
         return count(detail) && count(enclosing) && detail <= enclosing ? detail : null;
     }
 
-    private static boolean count(Integer value) {
+    static void recordCounts(Span span, Integer input, Integer output, Integer total) {
+        if (count(input)) span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS, input.longValue());
+        if (count(output)) span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_OUTPUT_TOKENS, output.longValue());
+        if (count(total)) span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS, total.longValue());
+    }
+
+    static boolean count(Integer value) {
         return value != null && value >= 0;
     }
 

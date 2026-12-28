@@ -457,10 +457,11 @@ if [[ "${expected_langfuse_version}" == "4.97.0" ]]; then
         echo "Missing sanitized native RAG read-back evidence." >&2
         exit 1
     fi
+    rich_log="${work_dir}/native-rich-readback.log"
     for framework_pair in 1.0.9:1.0.0 1.1.8:1.18.0; do
         spring_ai_version="${framework_pair%:*}"
         langchain4j_version="${framework_pair#*:}"
-        echo "Checking native model telemetry and conversation metadata (Spring AI ${spring_ai_version})..."
+        echo "Checking native model telemetry and conversation metadata (Spring AI ${spring_ai_version})..." | tee -a "${rich_log}"
         ./mvnw -B -ntp \
             -pl langfuse-otel-spring-boot-starter -am \
             -Dtest=SpringAiNativeModelTelemetryTest#conversationMetadataIsVerifiedOnRealLangfuse \
@@ -470,13 +471,10 @@ if [[ "${expected_langfuse_version}" == "4.97.0" ]]; then
             -Dlangchain4j.version="${langchain4j_version}" \
             -Djavax.net.ssl.trustStore="${truststore}" \
             -Djavax.net.ssl.trustStorePassword=changeit \
-            test | tee "${work_dir}/native-rich-readback-${spring_ai_version}.log"
-        if ! grep -q '^P1_RICH_EVIDENCE mode=native-rich .* chatTokens=1500$' \
-                "${work_dir}/native-rich-readback-${spring_ai_version}.log"; then
-            echo "Missing sanitized native model telemetry read-back evidence." >&2
-            exit 1
-        fi
+            test | tee -a "${rich_log}"
     done
+    jq -Rnec -f "${script_dir}/rich-evidence.jq" "${rich_log}" >/dev/null
+    source e2e/langfuse-docker/dual-readback.sh
 fi
 
 echo "Langfuse Docker E2E passed for native Spring AI, legacy Spring AI and LangChain4j."

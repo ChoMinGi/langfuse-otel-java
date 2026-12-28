@@ -52,6 +52,22 @@ public final class LangfuseOtelStatus {
         TIMED_OUT
     }
 
+    /** Describes the first attempt to shut down the owned tracer provider. */
+    public enum ShutdownState {
+        /** Lifecycle control belongs to the application or no active provider exists. */
+        NOT_MANAGED,
+        /** The owned provider has not been asked to shut down. */
+        NOT_REQUESTED,
+        /** The first close call is waiting for the owned provider. */
+        IN_PROGRESS,
+        /** The local SDK reported successful shutdown. Remote delivery remains unverified. */
+        SUCCEEDED,
+        /** Shutdown failed, threw an exception, or was interrupted while incomplete. */
+        FAILED,
+        /** The first close call stopped waiting before shutdown completed. */
+        TIMED_OUT
+    }
+
     private final LangfuseOtel.OpenTelemetryOwnership openTelemetryOwnership;
     private final boolean noopFallback;
     private final NoopReason noopReason;
@@ -63,6 +79,7 @@ public final class LangfuseOtelStatus {
     private final FlushState flushState;
     private final long failedFlushCount;
     private final long timedOutFlushCount;
+    private final ShutdownState shutdownState;
 
     LangfuseOtelStatus(LangfuseOtel.OpenTelemetryOwnership openTelemetryOwnership,
                        boolean noopFallback,
@@ -74,7 +91,8 @@ public final class LangfuseOtelStatus {
                        boolean queueDropsSinceLastSuccessfulExport,
                        FlushState flushState,
                        long failedFlushCount,
-                       long timedOutFlushCount) {
+                       long timedOutFlushCount,
+                       ShutdownState shutdownState) {
         this.openTelemetryOwnership = openTelemetryOwnership;
         this.noopFallback = noopFallback;
         this.noopReason = noopReason;
@@ -86,6 +104,7 @@ public final class LangfuseOtelStatus {
         this.flushState = flushState;
         this.failedFlushCount = failedFlushCount;
         this.timedOutFlushCount = timedOutFlushCount;
+        this.shutdownState = shutdownState;
     }
 
     /**
@@ -193,5 +212,17 @@ public final class LangfuseOtelStatus {
      */
     public long getTimedOutFlushCount() {
         return timedOutFlushCount;
+    }
+
+    /**
+     * Returns the local outcome of the first {@link LangfuseOtel#close()} call.
+     * Repeated close calls and late provider completion leave a terminal outcome unchanged.
+     * This signal is independent of explicit flushes. Successful shutdown does not establish
+     * that Langfuse received every span.
+     *
+     * @return the shutdown state
+     */
+    public ShutdownState getShutdownState() {
+        return shutdownState;
     }
 }

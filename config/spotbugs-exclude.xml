@@ -56,10 +56,6 @@
       framework versions even where their current annotations promise non-null.
     -->
     <Match>
-        <Class name="io.github.chomingi.langfuse.otel.spring.LangfuseReactiveContextFilter"/>
-        <Bug pattern="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE"/>
-    </Match>
-    <Match>
         <Class name="io.github.chomingi.langfuse.otel.spring.ModelSpanNameSupport"/>
         <Method name="resolve"/>
         <Bug pattern="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE"/>

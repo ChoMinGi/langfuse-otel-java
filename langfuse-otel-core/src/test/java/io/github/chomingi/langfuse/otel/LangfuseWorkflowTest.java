@@ -79,8 +79,7 @@ class LangfuseWorkflowTest {
 
     @Test
     void callbackApi_errorPropagatesAndRecords() {
-        var tracer = otel.getOpenTelemetry().getTracer("test");
-        LangfuseOtel langfuse = new LangfuseOtel(null, otel.getOpenTelemetry(), null, true);
+        LangfuseOtel langfuse = LangfuseOtel.externalBuilder(otel.getOpenTelemetry()).build();
 
         assertThatThrownBy(() -> {
             langfuse.trace("error-flow", trace -> {
@@ -101,8 +100,7 @@ class LangfuseWorkflowTest {
 
     @Test
     void callbackApi_spanInsideSpan() {
-        var tracer = otel.getOpenTelemetry().getTracer("test");
-        LangfuseOtel langfuse = new LangfuseOtel(null, otel.getOpenTelemetry(), null, true);
+        LangfuseOtel langfuse = LangfuseOtel.externalBuilder(otel.getOpenTelemetry()).build();
 
         langfuse.trace("nested-flow", trace -> {
             trace.span("preprocessing", span -> {

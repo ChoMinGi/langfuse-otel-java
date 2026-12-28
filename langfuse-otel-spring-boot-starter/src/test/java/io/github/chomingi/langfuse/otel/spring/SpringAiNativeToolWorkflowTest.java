@@ -24,6 +24,8 @@ import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -123,6 +125,48 @@ class SpringAiNativeToolWorkflowTest {
                 .containsExactly("{\"input\":5,\"output\":3,\"total\":8}",
                         "{\"input\":16,\"output\":10,\"total\":26}");
         assertThat(starter.spansOfType("tool")).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Variant.class, names = {"INTERNAL", "SYNC", "SSE"})
+    void providerValidationPreservesToolCallsAndReportsOnlyEachRoundsUsage(Variant variant) throws Exception {
+        Workflow workflow = run(true, variant, true);
+        assertThat(workflow.requests()).hasSize(2).allSatisfy(request ->
+                assertThat(request.path("stream").asBoolean()).isEqualTo(variant == Variant.SSE));
+        assertThat(workflow.requests().get(1).path("messages").findValuesAsText("tool_call_id")).containsExactly(ID);
+        assertThat(workflow.requests().get(1).path("messages").findValuesAsText("content"))
+                .anyMatch(content -> content.contains(RESULT));
+        assertThat(workflow.tools()).isOne();
+        assertThat(workflow.spans()).hasSize(4);
+        assertThat(workflow.spansOfType("tool")).singleElement().satisfies(tool -> {
+            if (variant != Variant.INTERNAL) {
+                assertThat(attr(tool, "gen_ai.tool.call.id")).isEqualTo(ID);
+            }
+            assertThat(attr(tool, "spring_ai.langfuse.usage.validation")).isNull();
+        });
+
+        var rounds = workflow.spansOfType("generation");
+        assertThat(rounds).hasSize(2);
+        assertThat(rounds.get(0).getAttributes().get(
+                AttributeKey.stringArrayKey("spring_ai.langfuse.tool.request.ids"))).containsExactly(ID);
+        assertThat(rounds.get(1).getAttributes().get(
+                AttributeKey.stringArrayKey("spring_ai.langfuse.tool.response.ids"))).containsExactly(ID);
+        // Check both consumers. An OTel reader and a Langfuse reader must each see 8 + 18, never 8 + 26.
+        assertThat(rounds).extracting(s -> attr(s, "gen_ai.usage.input_tokens")).containsExactly("5", "11");
+        assertThat(rounds).extracting(s -> attr(s, "gen_ai.usage.output_tokens")).containsExactly("3", "7");
+        assertThat(rounds).extracting(s -> attr(s, "gen_ai.usage.total_tokens")).containsExactly("8", "18");
+        assertThat(rounds).extracting(s -> attr(s, USAGE))
+                .containsExactly("{\"input\":5,\"output\":3,\"total\":8}",
+                        "{\"input\":11,\"output\":7,\"total\":18}");
+        assertThat(rounds).extracting(s -> attr(s, "spring_ai.langfuse.usage.validation"))
+                .containsExactly("matched", variant == Variant.INTERNAL ? "mismatch" : "matched");
+        assertThat(rounds).extracting(s -> s.getAttributes().get(
+                AttributeKey.longKey("spring_ai.langfuse.usage.provider_total_tokens"))).containsExactly(8L, 18L);
+        assertThat(rounds).extracting(s -> s.getAttributes().get(
+                AttributeKey.longKey("spring_ai.langfuse.usage.observed_total_tokens")))
+                .containsExactly(8L, variant == Variant.INTERNAL ? 26L : 18L);
+        assertThat(rounds).extracting(s -> s.getAttributes().get(
+                AttributeKey.longKey("spring_ai.langfuse.provider.attempts"))).containsExactly(1L, 1L);
     }
 
     @Test
@@ -259,6 +303,10 @@ class SpringAiNativeToolWorkflowTest {
     }
 
     private static Workflow run(boolean nativeMode, Variant variant) throws Exception {
+        return run(nativeMode, variant, false);
+    }
+
+    private static Workflow run(boolean nativeMode, Variant variant, boolean validateUsage) throws Exception {
         boolean internal = variant == Variant.INTERNAL;
         boolean capture = List.of(Variant.SSE, Variant.CAPTURE, Variant.RECOVERED_FAILURE, Variant.REDACTOR_FAILURE,
                 Variant.DOCKER).contains(variant);
@@ -381,9 +429,10 @@ class SpringAiNativeToolWorkflowTest {
                             """.formatted(TOOL_SCHEMA))
                     .toolMetadata(org.springframework.ai.tool.metadata.ToolMetadata.builder()
                             .returnDirect(variant == Variant.RETURN_DIRECT).build()).build();
+            var api = OpenAiApi.builder().baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
+                    .apiKey("fixture-key").build();
             var model = OpenAiChatModel.builder()
-                    .openAiApi(OpenAiApi.builder().baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
-                            .apiKey("fixture-key").build())
+                    .openAiApi(validateUsage ? SpringAiOpenAiObservability.instrument(api, registry) : api)
                     .observationRegistry(registry).toolCallingManager(manager)
                     .defaultOptions(OpenAiChatOptions.builder().model("gpt-4o-mini")
                             .internalToolExecutionEnabled(internal).streamUsage(true).toolCallbacks(callback).build()).build();
@@ -398,6 +447,9 @@ class SpringAiNativeToolWorkflowTest {
                             SpringAiAutoConfiguration.class))
                         .withPropertyValues("langfuse.otel-mode=external",
                                 "langfuse.spring-ai.instrumentation=native", "langfuse.spring-ai.structured-content=" + (variant == Variant.SSE));
+            }
+            if (validateUsage) {
+                runner = runner.withPropertyValues("langfuse.spring-ai.usage-validation=true");
             }
             if (capture) {
                 runner = runner.withPropertyValues("langfuse.content.capture-input=true",
@@ -438,6 +490,13 @@ class SpringAiNativeToolWorkflowTest {
                         response = call(model, prompt, registry, variant);
                     }
                     assertThat(response.getResult().getOutput().getText()).isEqualTo("eligible");
+                    if (validateUsage && variant != Variant.SSE) {
+                        // The caller still sees Spring AI's original usage, including the internal cumulative total.
+                        var usage = response.getMetadata().getUsage();
+                        assertThat(usage.getPromptTokens()).isEqualTo(internal ? 16 : 11);
+                        assertThat(usage.getCompletionTokens()).isEqualTo(internal ? 10 : 7);
+                        assertThat(usage.getTotalTokens()).isEqualTo(internal ? 26 : 18);
+                    }
                 });
             });
             if (variant == Variant.SSE) {

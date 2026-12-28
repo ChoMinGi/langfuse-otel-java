@@ -8,16 +8,21 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Role;
 
 /**
  * Adds Langfuse tracing decorators to supported LangChain4j model beans.
  */
+@Conditional(LegacyInstrumentationCondition.class)
 @AutoConfiguration(after = LangfuseOtelCoreAutoConfiguration.class)
 @ConditionalOnClass(name = "dev.langchain4j.model.chat.ChatModel")
 @ConditionalOnProperty(prefix = "langfuse", name = "enabled", havingValue = "true", matchIfMissing = true)
 @ConditionalOnBean(LangfuseOtel.class)
 public class LangChain4jAutoConfiguration {
+
+    /** Creates the configuration for LangChain4j model decorators. */
+    public LangChain4jAutoConfiguration() {}
 
     /**
      * Creates infrastructure that decorates LangChain4j chat models.

@@ -93,7 +93,7 @@ public class TracingSpringAiEmbeddingModel implements EmbeddingModel {
                     .setAttribute(LangfuseAttributes.GEN_AI_SYSTEM, "spring-ai")
                     .startSpan();
             LangfuseContext.applyTo(createdSpan);
-            if (document != null) {
+            if (createdSpan.isRecording() && document != null && langfuseOtel.getContentCapturePolicy().isInputCaptureEnabled()) {
                 langfuseOtel.recordInput(createdSpan, document.getText());
             }
         } catch (Throwable failure) {
@@ -111,8 +111,9 @@ public class TracingSpringAiEmbeddingModel implements EmbeddingModel {
                     SpanScopeSupport.call(span, () -> delegate.embed(document)),
                     "Spring AI EmbeddingModel delegate returned null from embed(Document)");
             try {
-                langfuseOtel.recordOutput(span,
-                        "1 embedding (" + embedding.length + " dimensions)");
+                if (span.isRecording() && langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()) {
+                    langfuseOtel.recordOutput(span, "1 embedding (" + embedding.length + " dimensions)");
+                }
             } catch (Throwable failure) {
                 InstrumentationFailureSupport.rethrowIfFatal(failure);
             }
@@ -154,9 +155,10 @@ public class TracingSpringAiEmbeddingModel implements EmbeddingModel {
                     SpanScopeSupport.call(span,
                             () -> delegate.embed(documents, options, batchingStrategy)),
                     "Spring AI EmbeddingModel delegate returned null from bulk embed");
-            int embeddingCount = embeddings.size();
             try {
-                langfuseOtel.recordOutput(span, embeddingCount + " embedding(s)");
+                if (span.isRecording() && langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()) {
+                    langfuseOtel.recordOutput(span, embeddings.size() + " embedding(s)");
+                }
             } catch (Throwable failure) {
                 InstrumentationFailureSupport.rethrowIfFatal(failure);
             }
@@ -180,6 +182,7 @@ public class TracingSpringAiEmbeddingModel implements EmbeddingModel {
     }
 
     private void setRequestAttributes(Span span, EmbeddingRequest request) {
+        if (!span.isRecording()) return;
         EmbeddingOptions options = request.getOptions();
         if (options != null) {
             if (options.getModel() != null) {
@@ -199,6 +202,7 @@ public class TracingSpringAiEmbeddingModel implements EmbeddingModel {
     }
 
     private void setBulkRequestAttributes(Span span, List<Document> documents, EmbeddingOptions options) {
+        if (!span.isRecording()) return;
         if (options != null && options.getModel() != null) {
             span.setAttribute(LangfuseAttributes.GEN_AI_REQUEST_MODEL, options.getModel());
         }
@@ -214,20 +218,19 @@ public class TracingSpringAiEmbeddingModel implements EmbeddingModel {
     }
 
     private void setResponseAttributes(Span span, EmbeddingResponse response) {
-        if (response == null) return;
+        if (response == null || !span.isRecording()) return;
 
         EmbeddingResponseMetadata metadata = response.getMetadata();
         if (metadata != null) {
             ModelIdentitySupport.recordResponse(span, metadata.getModel());
             Usage usage = metadata.getUsage();
             if (usage != null && !(usage instanceof EmptyUsage)) {
-                if (usage.getPromptTokens() != null)
-                    span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS, (long) usage.getPromptTokens());
-                if (usage.getTotalTokens() != null)
-                    span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS, (long) usage.getTotalTokens());
+                ModelUsageDetails.recordCounts(span, usage.getPromptTokens(),
+                        null, usage.getTotalTokens());
             }
         }
 
+        if (!langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()) return;
         int embeddingCount = response.getResults() != null ? response.getResults().size() : 0;
         langfuseOtel.recordOutput(span, embeddingCount + " embedding(s)");
     }

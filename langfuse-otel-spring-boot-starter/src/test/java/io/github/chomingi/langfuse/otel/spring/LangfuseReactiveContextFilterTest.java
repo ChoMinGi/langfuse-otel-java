@@ -49,16 +49,17 @@ class LangfuseReactiveContextFilterTest {
     }
 
     @Test
-    void filterExtractsSessionId() {
+    void filterCapturesApplicationProvidedIds() {
         LangfuseOtelProperties properties = new LangfuseOtelProperties();
         properties.getContext().setCaptureSessionId(true);
+        properties.getContext().setCaptureUserId(true);
 
         LangfuseReactiveContextFilter filter = new LangfuseReactiveContextFilter(properties);
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/test").build());
 
-        // Force session creation
-        exchange.getSession().block();
+        exchange.getAttributes().put(LangfuseReactiveContextFilter.USER_ID_ATTRIBUTE, "account-42");
+        exchange.getAttributes().put(LangfuseReactiveContextFilter.SESSION_ID_ATTRIBUTE, "conversation-7");
 
         AtomicReference<LangfuseTraceContext> capturedContext = new AtomicReference<>();
 
@@ -70,13 +71,15 @@ class LangfuseReactiveContextFilterTest {
         StepVerifier.create(filter.filter(exchange, chain))
                 .verifyComplete();
 
-        assertThat(capturedContext.get().getSessionId()).isNotNull().isNotEmpty();
+        assertThat(capturedContext.get().getUserId()).isEqualTo("account-42");
+        assertThat(capturedContext.get().getSessionId()).isEqualTo("conversation-7");
         assertThat(LangfuseContext.getSessionId()).isNull();
     }
 
     @Test
-    void filterHandlesNoPrincipalGracefully() {
+    void filterOmitsMissingUserId() {
         LangfuseOtelProperties properties = new LangfuseOtelProperties();
+        properties.getContext().setCaptureUserId(true);
 
         LangfuseReactiveContextFilter filter = new LangfuseReactiveContextFilter(properties);
         MockServerWebExchange exchange = MockServerWebExchange.from(
@@ -103,8 +106,8 @@ class LangfuseReactiveContextFilterTest {
         properties.getContext().setCaptureSessionId(true);
         LangfuseReactiveContextFilter filter = new LangfuseReactiveContextFilter(properties);
 
-        MockServerWebExchange first = exchangeWithSession("/first");
-        MockServerWebExchange second = exchangeWithSession("/second");
+        MockServerWebExchange first = exchangeWithSession("/first", "first-conversation");
+        MockServerWebExchange second = exchangeWithSession("/second", "second-conversation");
         Map<String, LangfuseTraceContext> captured = new ConcurrentHashMap<>();
 
         WebFilterChain chain = exchange -> Mono.delay(Duration.ofMillis(5))
@@ -119,9 +122,9 @@ class LangfuseReactiveContextFilterTest {
                 .verifyComplete();
 
         assertThat(captured.get("/first").getSessionId())
-                .isEqualTo(first.getSession().block().getId());
+                .isEqualTo("first-conversation");
         assertThat(captured.get("/second").getSessionId())
-                .isEqualTo(second.getSession().block().getId());
+                .isEqualTo("second-conversation");
         assertThat(captured.get("/first").getSessionId())
                 .isNotEqualTo(captured.get("/second").getSessionId());
         assertThat(captured.values())
@@ -129,10 +132,10 @@ class LangfuseReactiveContextFilterTest {
         assertThat(LangfuseContext.getSessionId()).isNull();
     }
 
-    private static MockServerWebExchange exchangeWithSession(String path) {
+    private static MockServerWebExchange exchangeWithSession(String path, String id) {
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.get(path).build());
-        exchange.getSession().block();
+        exchange.getAttributes().put(LangfuseReactiveContextFilter.SESSION_ID_ATTRIBUTE, id);
         return exchange;
     }
 }

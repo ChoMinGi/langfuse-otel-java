@@ -6,6 +6,7 @@ import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.Tracer;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -18,17 +19,29 @@ import java.util.function.Consumer;
  */
 public class LangfuseTrace extends AbstractLangfuseSpan {
 
+    private static final LangfuseTraceState NOOP_STATE =
+            new LangfuseTraceState(LangfuseTraceContext.builder().build(), false);
+
+    static {
+        NOOP_STATE.freeze();
+    }
+
     private final Tracer tracer;
     private final LangfuseTraceState traceState;
 
     LangfuseTrace(Tracer tracer, String name) {
-        this(tracer, name, traceBinding(name));
+        this(tracer, name, false);
     }
 
-    private LangfuseTrace(Tracer tracer, String name, TraceBinding binding) {
+    LangfuseTrace(Tracer tracer, String name, boolean noop) {
+        this(tracer, name, traceBinding(name), noop);
+    }
+
+    private LangfuseTrace(Tracer tracer, String name, TraceBinding binding, boolean noop) {
         super(startSpan(tracer, name, binding), name, binding.traceState, binding.owner);
         this.tracer = tracer;
-        this.traceState = binding.traceState;
+        // Real children still need the live context. Only the no-op handle's writes are discarded.
+        this.traceState = noop ? NOOP_STATE : binding.traceState;
     }
 
     private static Span startSpan(Tracer tracer, String name, TraceBinding binding) {
@@ -88,15 +101,17 @@ public class LangfuseTrace extends AbstractLangfuseSpan {
     }
 
     /**
-     * Records trace tags.
+     * Records a snapshot of the tags. The caller may reuse the array after this call.
      *
      * @param tags trace tags; must not be {@code null}
      * @return this trace
      * @throws NullPointerException if {@code tags} is {@code null}
      */
     public LangfuseTrace tags(String... tags) {
-        span.setAttribute(AttributeKey.stringArrayKey(LangfuseAttributes.TRACE_TAGS), Arrays.asList(tags));
-        traceState.tags(tags);
+        String[] snapshot = tags.clone();
+        span.setAttribute(AttributeKey.stringArrayKey(LangfuseAttributes.TRACE_TAGS),
+                Collections.unmodifiableList(Arrays.asList(snapshot)));
+        traceState.tags(snapshot);
         return this;
     }
 

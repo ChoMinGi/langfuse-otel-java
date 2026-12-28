@@ -6,7 +6,7 @@
     <parent>
         <groupId>io.github.chomingi</groupId>
         <artifactId>langfuse-otel-java</artifactId>
-        <version>0.2.5-SNAPSHOT</version>
+        <version>0.3.0</version>
     </parent>
 
     <artifactId>langfuse-otel-spring-boot-starter</artifactId>
@@ -38,12 +38,21 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>io.github.chomingi</groupId>
+            <artifactId>langfuse-otel-spring-autoconfigure</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- The Boot application supplies its platform. Keep these compile dependencies
+             visible to the aggregate security scan without choosing Boot for a consumer. -->
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
+            <optional>true</optional>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -51,8 +60,15 @@
             <optional>true</optional>
         </dependency>
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aop</artifactId>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-aop</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- Spring Context supplies spring-aop. Keep @ObserveGeneration working
+             in an ordinary Boot application without requiring a separate AOP starter. -->
+        <dependency>
+            <groupId>org.aspectj</groupId>
+            <artifactId>aspectjweaver</artifactId>
         </dependency>
         <!-- Filters use spring-web APIs; the application owns its web framework and server. -->
         <dependency>
@@ -131,7 +147,7 @@
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-tracing-bridge-otel</artifactId>
             <optional>true</optional>
-            <!-- The required spring-boot-starter-aop already supplies these classes via spring-aop. -->
+            <!-- The application's Spring Context supplies the same classes via spring-aop. -->
             <exclusions>
                 <exclusion>
                     <groupId>aopalliance</groupId>
@@ -145,7 +161,7 @@
             <version>${spring-ai.version}</version>
             <scope>provided</scope>
             <optional>true</optional>
-            <!-- Only the typed Usage DTO is used at compile time. The application owns
+            <!-- The opt-in native adapter reads typed OpenAI responses. The application owns
                  its provider HTTP stack; the separate test-scoped WebFlux supports fixtures. -->
             <exclusions>
                 <exclusion>

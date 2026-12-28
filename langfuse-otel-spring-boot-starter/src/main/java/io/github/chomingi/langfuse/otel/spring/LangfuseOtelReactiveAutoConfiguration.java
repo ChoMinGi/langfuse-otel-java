@@ -22,6 +22,9 @@ import org.springframework.context.annotation.Bean;
 @ConditionalOnBean(LangfuseOtel.class)
 public class LangfuseOtelReactiveAutoConfiguration {
 
+    /** Creates the WebFlux request context configuration. */
+    public LangfuseOtelReactiveAutoConfiguration() {}
+
     /**
      * Creates the WebFlux filter that propagates request-derived Langfuse context.
      *

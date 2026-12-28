@@ -1,0 +1,15 @@
+{
+  "properties": [
+    {
+      "name": "langfuse.follow-late-parents",
+      "type": "java.lang.Boolean",
+      "description": "In additional mode, retain up to 4096 missing local parent IDs for up to 60 seconds across export batches.",
+      "defaultValue": true
+    },
+    {
+      "name": "langfuse.allowed-models",
+      "type": "java.util.Set<java.lang.String>",
+      "description": "Model names eligible for export in additional mode and Boot 4 standalone. Omit to exclude all model names."
+    }
+  ]
+}

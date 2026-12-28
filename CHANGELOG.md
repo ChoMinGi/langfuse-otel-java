@@ -2,11 +2,69 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
+This version includes the fixes planned for 0.2.5. See the [0.3 migration guide](docs/MIGRATION-0.3.md).
+
+### Changed
+
+- The Boot 3 starter now uses the application's Spring Boot and Spring Framework
+  dependencies. If it previously supplied your entire Boot stack, add a Boot
+  starter under your own BOM. AspectJ remains included. See [host patch requirements](SECURITY.md).
+- Boot 3 WebFlux request capture now reads only application-supplied exchange
+  attributes to avoid triggering principal or session lookups. If you enabled
+  either ID, [migrate before upgrading](docs/MIGRATION-0.3.md#migrate-boot-3-webflux-request-ids)
+  or the ID will be omitted. Servlet capture is unchanged.
+
+### Added
+
+- Add `langfuse-otel-spring-boot4-starter` for Spring AI 2 and native observations.
+  With credentials, Boot 4 `auto` enables filtered export. Choose `external` if a
+  Collector already forwards your traces to Langfuse. Boot 3 keeps its existing default.
+- Use `langfuse.otel-mode=additional` to export filtered AI spans and their local
+  ancestors alongside the Boot tracing pipeline. The exporter remembers up to
+  4,096 local parent IDs for 60 seconds across batches.
+- Configure host-managed OTLP export through the Core builder with the existing
+  endpoint validation, Basic or Bearer authentication, and v4 ingestion headers.
+  See [Boot 3 and 4 configuration](docs/spring-boot.md#boot-3-and-4-in-030).
+- Opt in to per-call OpenAI chat usage validation on Boot 3 in Spring AI native mode with
+  `langfuse.spring-ai.usage-validation=true`. Use verified provider counts for the
+  existing model span while preserving the application's cumulative response.
+  See [the setup and limitations](docs/spring-boot.md#per-call-openai-usage).
+- Expose the first owned SDK shutdown outcome through
+  `LangfuseOtel.getStatus().getShutdownState()`, independently of explicit flush results.
+
 ### Fixed
 
+- Keep native Spring AI observation metadata scoped to the selected parent.
+- Skip content inspection for non-recording model decorator spans while preserving
+  record-only observations.
+- Record streaming completion start on the first non-empty text in Spring AI and
+  LangChain4j chat decorators. Preserve whitespace and leave textless streams unset.
+- Use the operation name for anonymous model spans with no usable model name.
+  Keep reported zero token counts and omit negative counts.
+- Mark embedding observations explicitly as `embedding`. Review dashboards that previously
+  included these calls under `GENERATION`.
+- Skip new flush requests once SDK shutdown starts. A late call to `flush()` preserves
+  the last flush result ([#80](https://github.com/ChoMinGi/langfuse-otel-java/pull/80)).
+- Skip Core content capture, redaction and exception processing for spans that are no
+  longer recording ([#81](https://github.com/ChoMinGi/langfuse-otel-java/pull/81)).
+- Render deep exception chains without recursion. When custom redaction would receive
+  an incomplete stack trace, omit the stack detail and keep the error status and type
+  ([#82](https://github.com/ChoMinGi/langfuse-otel-java/pull/82)).
+- Keep metadata set with `LangfuseContext.makeCurrent(...)` isolated when an independent
+  OpenTelemetry callback runs on the same thread. Child spans in the original request
+  still inherit its overrides.
 - Keep Spring AI streaming attempts under the original request when `retry()` resubscribes
   to the same stream during an asynchronous error callback. An explicit OpenTelemetry
   parent in Reactor Context still takes precedence.
+- Snapshot tags passed to `LangfuseTrace.tags(...)` and `LangfuseContext.setTags(...)` so reusing
+  an array cannot change tags already recorded for another request. `LangfuseContext.getTags()`
+  now consistently returns an unmodifiable list.
+- Apply managed context changes when an observation starts. After `LangfuseContext.clear()`,
+  implicit observations omit the cleared routing fields. Explicit parents retain their snapshot.
+- Keep trace setters on a no-op client from changing the active trace's user, session, tags,
+  or other metadata. A real client with sampling disabled still shares the active trace state.
 
 ## [0.2.4] - 2026-12-17
 

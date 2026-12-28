@@ -57,8 +57,8 @@ jobs:
           release_tag="$REQUESTED_TAG"
           tag_version="${release_tag#v}"
 
-          if [[ -z "$tag_version" || "$tag_version" == "$release_tag" ]]; then
-            echo "::error::Release tag must use the v<version> format."
+          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag must be vMAJOR.MINOR.PATCH. Pre-release builds stay local."
             exit 1
           fi
 
@@ -121,7 +121,9 @@ jobs:
             exit 1
           fi
 
-          for module in langfuse-otel-core langfuse-otel-spring-boot-starter; do
+          public_modules=(langfuse-otel-core langfuse-otel-spring-boot-starter langfuse-otel-spring-boot4-starter)
+          modules=("${public_modules[@]}" langfuse-otel-spring-autoconfigure)
+          for module in "${modules[@]}"; do
             module_version="$(./mvnw -q -pl "$module" -DforceStdout help:evaluate -Dexpression=project.version)"
             if [[ "$module_version" != "$pom_version" ]]; then
               echo "::error::$module version $module_version does not match $pom_version."
@@ -131,7 +133,10 @@ jobs:
 
           for consumer in \
             examples/spring-ai-example \
+            examples/spring-ai-ollama-example \
             examples/langchain4j-example \
+            consumer-tests/boot3-dependency-consumer \
+            consumer-tests/dual-spring \
             consumer-tests/spring-boot-consumer \
             consumer-tests/langchain4j-spring-boot-consumer \
             consumer-tests/core-prompt-consumer \
@@ -163,7 +168,7 @@ jobs:
             exit 1
           fi
 
-          for artifact in langfuse-otel-core langfuse-otel-spring-boot-starter; do
+          for artifact in "${public_modules[@]}"; do
             if ! awk -v artifact="$artifact" -v version="$pom_version" '
               index($0, "<artifactId>" artifact "</artifactId>") {
                 inside_dependency = 1
@@ -221,7 +226,7 @@ jobs:
           esac
 
           group_path="io/github/chomingi"
-          for artifact in langfuse-otel-java langfuse-otel-core langfuse-otel-spring-boot-starter; do
+          for artifact in langfuse-otel-java "${modules[@]}"; do
             artifact_url="https://repo1.maven.org/maven2/${group_path}/${artifact}/${pom_version}/${artifact}-${pom_version}.pom"
             http_status="$(curl --location --silent --show-error --output /dev/null --write-out '%{http_code}' "$artifact_url")"
             case "$http_status" in
@@ -275,10 +280,10 @@ jobs:
 
       - name: Verify coverage artifacts
         run: |
-          test -s langfuse-otel-core/target/jacoco.exec
-          test -s langfuse-otel-core/target/site/jacoco/jacoco.xml
-          test -s langfuse-otel-spring-boot-starter/target/jacoco.exec
-          test -s langfuse-otel-spring-boot-starter/target/site/jacoco/jacoco.xml
+          for module in langfuse-otel-core langfuse-otel-spring-boot-starter langfuse-otel-spring-autoconfigure langfuse-otel-spring-boot4-starter; do
+            test -s "$module/target/jacoco.exec"
+            test -s "$module/target/site/jacoco/jacoco.xml"
+          done
 
   core:
     name: core release gate (Java ${{ matrix.java }})
@@ -367,8 +372,14 @@ jobs:
       - name: Verify Spring AI consumer
         run: ./mvnw -B -ntp -f examples/spring-ai-example/pom.xml -DskipTests verify
 
+      - name: Verify Spring AI Ollama consumer
+        run: ./mvnw -B -ntp -f examples/spring-ai-ollama-example/pom.xml -DskipTests verify
+
       - name: Verify LangChain4j consumer
         run: ./mvnw -B -ntp -f examples/langchain4j-example/pom.xml -DskipTests verify
+
+      - name: Check Boot 3 starter dependencies without a host BOM
+        run: ./mvnw -B -ntp -f consumer-tests/boot3-dependency-consumer/pom.xml verify
 
       - name: Verify Spring AI consumer (external and standalone, 1.0.9)
         run: ./mvnw -B -ntp -f consumer-tests/spring-boot-consumer/pom.xml verify
@@ -391,6 +402,13 @@ jobs:
 
       - name: Verify explicit observation consumer
         run: ./mvnw -B -ntp -f consumer-tests/core-observation-consumer/pom.xml verify
+
+      - name: Verify installed Boot 3 and Boot 4 starters
+        timeout-minutes: 10
+        run: |
+          export JDK_17_HOME="$JAVA_HOME" PROBE_JDKS=17
+          export PROBE_OUTPUT="$RUNNER_TEMP/dual-spring" PROBE_TAIL="$HOME/.m2/repository"
+          bash consumer-tests/dual-spring/matrix.sh
 
       - name: Verify owned pipeline operational contracts
         timeout-minutes: 5
@@ -469,13 +487,20 @@ jobs:
   central-deploy:
     name: upload signed candidate to Central
     runs-on: ubuntu-latest
-    needs: [preflight, release-gate]
+    needs: [preflight, release-gate, quality]
     permissions:
       contents: read
     environment:
       name: central-validation
       url: https://central.sonatype.com/publishing/deployments
     steps:
+      - name: Check the review window after environment approval
+        env:
+          WINDOW: ${{ needs.quality.outputs.approval_window }}
+        run: |
+          set -euo pipefail
+          [[ "$WINDOW" == clean || ( "$WINDOW" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$(date -u +%F)" < "$WINDOW" ) ]]
+
       - name: Refuse automatic deployment retries
         shell: bash
         env:
@@ -545,7 +570,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          notes="Central candidate is VALIDATED and awaits manual publication. Follow [RELEASING.md](RELEASING.md), then publish this draft only after both artifacts resolve from Maven Central. See [CHANGELOG.md](CHANGELOG.md) for details."
+          notes="Central candidate is VALIDATED and awaits manual publication. Follow [RELEASING.md](RELEASING.md), then publish this draft only after the parent POM and all four modules resolve from Maven Central. See [CHANGELOG.md](CHANGELOG.md) for details."
           release_lookup="$(curl --silent --show-error \
             --header "Authorization: Bearer ${GH_TOKEN}" \
             --header "Accept: application/vnd.github+json" \

@@ -1,0 +1,10 @@
+{
+  "properties": [
+    {
+      "name": "langfuse.spring-ai.usage-validation",
+      "type": "java.lang.Boolean",
+      "description": "Verify and report per-call OpenAI chat usage in Spring AI native mode. Requires a managed OpenAiApi bean or an explicitly instrumented client.",
+      "defaultValue": false
+    }
+  ]
+}

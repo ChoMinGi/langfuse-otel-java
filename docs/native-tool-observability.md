@@ -5,6 +5,11 @@ observations and the application's OpenTelemetry SDK; the starter adds attribute
 those spans rather than creating a second model or tool span. It does not change the
 default decorator or take over framework orchestration.
 
+For the model-managed OpenAI loop, the starter also offers
+[opt-in per-call usage validation](spring-boot.md#per-call-openai-usage).
+That option preserves the existing loop. The baseline and application-managed
+recipe below describe behavior with this option disabled.
+
 ## What the baseline shows
 
 A synthetic HTTP provider accepted two actual OpenAI chat-completion requests: the
@@ -163,8 +168,8 @@ The public OpenAiApi client methods can expose the typed per-request response
 or SSE chunks before aggregation; a custom client would be OpenAI-specific,
 would need separate retry/stream attribution, and can receive no usage from
 the provider. Neither version exposes exact per-round usage through the
-native ChatModelObservationContext for the internal loop. We do not add a
-transport interceptor or subtract inferred usage. See the
+native ChatModelObservationContext for the internal loop. The opt-in typed client wrapper now reads the response before aggregation.
+It does not install a transport interceptor or subtract prior usage. See the
 [standalone upstream reproduction](native-tool-usage-upstream-repro.md).
 
 The [Spring AI 2.x migration notes](https://docs.spring.io/spring-ai/reference/2.0/upgrade-notes.html)

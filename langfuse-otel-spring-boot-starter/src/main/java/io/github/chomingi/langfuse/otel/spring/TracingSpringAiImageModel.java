@@ -80,6 +80,7 @@ public class TracingSpringAiImageModel implements ImageModel {
     }
 
     private void setRequestAttributes(Span span, ImagePrompt prompt) {
+        if (!span.isRecording()) return;
         ImageOptions options = prompt.getOptions();
         if (options != null) {
             if (options.getModel() != null) {
@@ -97,7 +98,7 @@ public class TracingSpringAiImageModel implements ImageModel {
     }
 
     private void setResponseAttributes(Span span, ImageResponse response) {
-        if (response == null) return;
+        if (response == null || !span.isRecording() || !langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()) return;
 
         int count = response.getResults() != null ? response.getResults().size() : 0;
         langfuseOtel.recordOutput(span, count + " image(s) generated");

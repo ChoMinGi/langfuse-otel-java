@@ -1,26 +1,90 @@
 # Spring Boot guide
 
 The starter traces supported Spring AI and LangChain4j model beans. Start with the
-[dependency and configuration](../README.md#spring-boot-dedicated-exporter-quick-start),
+[dependency and configuration](../README.md#spring-boot-with-an-existing-apm),
 then use this guide to choose an exporter, control captured data, or add request metadata.
 
 Keep your framework, provider, and web server dependencies in the application. The starter
 does not select a model provider or install an MVC/WebFlux server.
 
+## Boot 3 and 4 in 0.3.0
+
+On Java 17 or later, add one starter from `io.github.chomingi` at version
+`0.3.0` to the application. Keep the application's Boot BOM and model provider dependencies.
+
+| Target | Artifact | Default behavior |
+| --- | --- | --- |
+| Java 11+ | `langfuse-otel-core` | Independent SDK with no Spring dependency. The external builder accepts an application SDK. |
+| Boot 3.5.16, Java 17+ | `langfuse-otel-spring-boot-starter` | Existing `auto`, `standalone` and `external` behavior. Opt in to `additional` for native export. |
+| Boot 4.2.1, Java 17+ | `langfuse-otel-spring-boot4-starter` | Native observations. `auto` uses `additional` with complete credentials and `external` otherwise. Includes Actuator and the Micrometer OTel bridge. |
+
+For Boot 3, keep your existing web, batch or base Boot starter. If the Langfuse
+dependency was the only source of Spring Boot in your application, declare
+`org.springframework.boot:spring-boot-starter` directly under your own Boot parent
+or BOM. The starter includes AspectJ for `@ObserveGeneration`. The [Boot 3 security
+notes](../SECURITY.md#boot-3-host-dependencies-in-030-rc1) cover host patch levels.
+
+For Boot 3 additional mode, enable Actuator and the Micrometer OTel tracing bridge in
+the application. For LangChain4j native chat on either version, include
+`dev.langchain4j:langchain4j-observation` matching the provider. The starter registers
+the official observation listener if missing. A manually created model must attach
+its listeners. The [packaged tests](../consumer-tests/dual-spring/README.md) include
+the case where both provider starters claim the same bean name.
+
+```yaml
+langfuse:
+  otel-mode: additional
+  host: ${LANGFUSE_HOST}
+  public-key: ${LANGFUSE_PUBLIC_KEY}
+  secret-key: ${LANGFUSE_SECRET_KEY}
+  allowed-models: gpt-4o-mini
+  follow-late-parents: true
+```
+
+For Bearer authentication replace `public-key` with `project-id`. Explicit
+`additional` requires credentials and Boot's managed `otelSdkTracerProvider`.
+The host remains responsible for sampling, flushing and closing the pipeline. Use
+`external` when the application's Collector already forwards traces to Langfuse.
+The starter checks matching configured direct OTLP URLs. It cannot inspect routing
+inside a Collector, a Java agent, or a custom exporter.
+
+The extra processor reuses host trace and span IDs. Its queue holds 2,048 ended
+spans and exports batches of up to 512. Filtering runs on the batch worker.
+It copies recognized AI operations, numeric token counts and explicitly allowed
+model names, plus minimal local ancestors. It drops arbitrary span names, prompt
+and response text, status descriptions, resource tags, events, links and trace state.
+Host export retains the original spans. These filtering rules apply only to the
+additional destination. No prompt or response capture setting overrides them.
+
+When a local parent ends after the AI batch, the exporter remembers its trace and
+span IDs for up to 60 seconds, bounded to 4,096 pending IDs. Entries expire on the
+next batch and are cleared at shutdown. Setting `follow-late-parents: false` limits
+matching to the same batch. Earlier batches, remote parents, sampling, overflow
+and transport failures can all leave gaps. No durable replay or exactly-once guarantee
+is provided. Set `management.tracing.sampling.probability` deliberately, as any change
+also affects the application's APM. For independent capture use `standalone`.
+
+Boot 4 standalone maps native chat and embedding observations into the owned SDK.
+The starter keeps model names only when explicitly allowed. The Boot 3 decorators,
+annotations, request filters and opt-in per-call usage correction described below
+remain Boot 3 features. Additional mode disables the Boot 3 model decorators and
+uses provider observations as reported. It does not reconcile cumulative tool usage.
+
 ## Choose the OpenTelemetry SDK
 
-Set `langfuse.otel-mode` according to who owns trace export:
+The following sections describe the original Boot 3 starter. Set `langfuse.otel-mode` according to who owns trace export.
 
 | Mode | Behavior |
 | --- | --- |
 | `auto` (default) | Reuse an application `OpenTelemetry` bean, or create a dedicated SDK if none exists. |
 | `external` | Require an application `OpenTelemetry` bean. |
 | `standalone` | Create and own a dedicated Langfuse SDK and exporter. |
+| `additional` (0.3.0) | Attach a filtered side exporter to the Boot-managed tracing SDK. |
 
 For `auto` and `external`, Spring must be able to select one bean: a single candidate or one marked
 `@Primary`. Ambiguous candidates fail at startup. `external` also fails when no candidate exists.
 
-With an external SDK, your application owns export, flush, and shutdown. Configure that SDK or
+In `external` mode or when `auto` selects an external SDK on Boot 3, your application owns export, flush, and shutdown. Configure that SDK or
 its Collector to send traces to Langfuse. The starter warns if Langfuse keys are configured because
 it does not use them in external mode.
 
@@ -104,6 +168,71 @@ if your log sink must not contain provider errors, filter that logger independen
 `logging.level.org.springframework.ai.chat.model.MessageAggregator=OFF`).
 Image and embedding binary/vector output are not recorded by the native adapter.
 
+### Per-call OpenAI usage
+
+Spring AI 1.0.9 and 1.1.8 can report the entire conversation's running total on
+a later model call in the internal tool loop. A first response of 8 tokens and
+a second of 18 then appear as 8 and 26. To record 8 and 18 on the two existing
+spans while keeping the application's final response at 26, enable this option.
+
+```yaml
+langfuse:
+  otel-mode: external
+  spring-ai:
+    instrumentation: native
+    usage-validation: true
+```
+
+This option defaults to off. It requires the native setup above. The starter adds
+a class proxy to a plain Spring-managed `OpenAiApi` bean, including the one supplied
+by Spring AI OpenAI auto-configuration. If you construct the API outside Spring,
+pass the same observation registry to the client wrapper and model.
+
+```java
+var client = SpringAiOpenAiObservability.instrument(api, registry);
+var model = OpenAiChatModel.builder()
+        .openAiApi(client)
+        .observationRegistry(registry)
+        .build();
+```
+
+The wrapper reads typed responses before Spring AI combines token counts.
+It does not read HTTP bodies, add provider calls or trigger retries. State is
+scoped to one native chat observation. The stream subscriber supplies the observation,
+so concurrent subscriptions do not share a token counter. No raw content or response
+ID is kept by the validator. Existing content and exception policies still apply.
+
+| Span attribute | Interpretation |
+|---|---|
+| `spring_ai.langfuse.usage.validation` | `matched` if input, output and total agree, `mismatch` if comparable counts differ, otherwise `unverified` |
+| `spring_ai.langfuse.usage.observed_total_tokens` | Original total supplied by Spring AI, when present |
+| `spring_ai.langfuse.usage.provider_total_tokens` | Total from a single complete provider report |
+| `spring_ai.langfuse.usage.reason` | Why the comparison was unavailable |
+| `spring_ai.langfuse.provider.attempts` and `failed_attempts` | Client calls or subscriptions and failed attempts within this model observation |
+| `spring_ai.langfuse.provider.active_at_model_stop` | Native stream stopped with no response or error while upstream cancellation was still pending |
+
+Use only `gen_ai.usage.*` or `langfuse.observation.usage_details` for aggregation.
+The diagnostic totals are for comparison. They must never be added to those counts.
+A complete, nonnegative provider report whose input and output sum to its total
+supplies both canonical fields, even if Spring AI omitted its own counts. The
+Langfuse breakdown separates cached input and reasoning output where available.
+
+If an intercepted call has no usable usage, conflicting reports, an error or a
+cancellation, both canonical representations are omitted. No prior round is subtracted.
+If there was no interception at all, such as an unwrapped client, custom subclass
+or existing proxy, the original framework usage remains visible with
+`unverified` and `no_provider_observation`. Check for this reason before relying on
+a deployment. Exclude unverified calls from strict comparisons.
+
+For streaming, request usage from the provider if supported. The wrapper records
+completion start at the first non-empty text delta in the typed API stream, including
+whitespace. It cannot see earlier transport events hidden by the client. An outer
+Reactor retry starts a new observation. Counts refer to visible API attempts and
+exclude lower-level HTTP retries and unreported charges. This option changes trace
+attributes only. Application responses, Micrometer billing inputs and other exporters
+that create independent spans keep their own behavior. Verify the setup with the
+[local Boot comparison](../experiments/spring-usage-integrity/README.md).
+
 ## Local Docker
 
 The Docker checks in this repository put a TLS proxy in front of Langfuse. Use that setup
@@ -174,8 +303,14 @@ limit.
 | Output | Disabled by default; response or accumulated stream when opted in |
 | Token usage | Input, output, and total tokens |
 | Temperature, top_p, max_tokens | Model parameters |
-| TTFT | Time to first token (streaming only) |
+| TTFT | Elapsed time to the first non-empty text fragment in a decorated chat stream |
 | Errors | Exception type by default; policy-processed message/stack trace only after explicit opt-in |
+
+Streaming decorators record the completion start even when output capture is disabled.
+Whitespace counts as text. Empty chunks, metadata and tool-only updates do not set the
+timestamp. A stream that ends, fails or is cancelled before any text has no completion
+start. This measures arrival at the decorator, not the provider's token generation time.
+A terminal Spring AI native observation alone cannot reconstruct the individual chunks.
 
 ## @ObserveGeneration
 
@@ -215,14 +350,40 @@ try (Scope ignored = LangfuseContext.makeCurrent(metadata)) {
 }
 ```
 
-Spring MVC and WebFlux filters can also extract Principal and HTTP session metadata after explicit
-opt-in. The legacy `LangfuseContext.set*()` methods remain available for synchronous code.
+The legacy `LangfuseContext.set*()` methods remain available for synchronous code.
 
 Trace name, user/session IDs, tags, metadata, version, release, and environment are copied when a
 library-created descendant starts. Set fluent trace-wide values before creating children when all
 observations must agree; already-started spans are not backfilled. While a `LangfuseTrace` is
 active, its trace-local carrier is authoritative, so nested `storeIn(...)` or `makeCurrent(...)`
 metadata does not replace that trace. Use the trace fluent setters for intentional updates.
+
+### Boot 3 request filters
+
+Enable `langfuse.context.capture-user-id` and `langfuse.context.capture-session-id`
+independently. Both default to `false`. The Servlet filter still reads the principal
+name and existing HTTP session ID via `getUserPrincipal()` and `getSession(false)`.
+
+**WebFlux applications that already enable either flag must migrate before upgrading.**
+In an earlier application `WebFilter`, set the corresponding exchange attributes
+using trusted, non-secret analytics IDs your server already has. For example, use
+`@Order(Ordered.LOWEST_PRECEDENCE - 101)` to run before the Langfuse filter at
+`@Order(Ordered.LOWEST_PRECEDENCE - 100)`.
+
+```java
+// In your application filter, set only the IDs available for this request.
+if (userAnalyticsId != null) {
+    exchange.getAttributes().put(LangfuseReactiveContextFilter.USER_ID_ATTRIBUTE, userAnalyticsId);
+}
+if (sessionAnalyticsId != null) {
+    exchange.getAttributes().put(LangfuseReactiveContextFilter.SESSION_ID_ATTRIBUTE, sessionAnalyticsId);
+}
+return chain.filter(exchange);
+```
+
+Each flag allows only the matching nonblank `String` attribute. The filter omits
+missing or invalid IDs. It never calls `getPrincipal()` or `getSession()` and has
+no header or cookie fallback. Do not resolve a session just for telemetry.
 
 ## Input, output, and exceptions
 
@@ -267,7 +428,13 @@ Exception detail capture follows the same rule with `ExceptionRedactor`. See
 
 If keys are missing or standalone setup fails, the default fail-safe mode keeps the application
 running without sending traces. Check `LangfuseOtel.getStatus()` for fallback, ownership, export,
-queue-drop, and flush state. Reading status makes no network request.
+queue-drop, flush and shutdown state. Reading status makes no network request.
+
+For a library-owned SDK, `close()` requests shutdown once and waits up to ten seconds
+for its result. `getStatus().getShutdownState()` starts at `NOT_REQUESTED`, changes to
+`IN_PROGRESS`, then retains `SUCCEEDED`, `FAILED` or `TIMED_OUT`. A later completion
+does not replace a timeout. External and no-op instances report `NOT_MANAGED`.
+The last explicit flush result stays separate. Neither result confirms storage in Langfuse.
 
 Add `spring-boot-starter-actuator` to expose a `langfuse` health component and Micrometer meters:
 
@@ -295,15 +462,16 @@ stop the application from receiving traffic.
 | `langfuse.environment` | — | Standalone resource environment (e.g., `production`) |
 | `langfuse.release` | — | Standalone resource release version |
 | `langfuse.enabled` | `true` | Enable/disable starter auto-configuration |
-| `langfuse.otel-mode` | `auto` | `auto`, `external`, or `standalone` OpenTelemetry ownership selection |
+| `langfuse.otel-mode` | `auto` | `auto`, `external`, `standalone`, or `additional` (0.3.0) |
+| `langfuse.spring-ai.usage-validation` | `false` | Compare OpenAI chat usage per native model observation |
 | `langfuse.content.capture-input` | `false` | Capture automatic model input |
 | `langfuse.content.capture-output` | `false` | Capture automatic model output |
 | `langfuse.content.max-length` | `8192` | Maximum UTF-16 units retained after redaction |
 | `langfuse.exception.capture-message` | `false` | Capture policy-processed exception messages from automatic instrumentation |
 | `langfuse.exception.capture-stack-trace` | `false` | Capture policy-processed exception stack traces from automatic instrumentation |
 | `langfuse.exception.max-length` | `8192` | Maximum UTF-16 units retained per exception detail after redaction |
-| `langfuse.context.capture-user-id` | `false` | Export the authenticated Principal name as `user.id` |
-| `langfuse.context.capture-session-id` | `false` | Export the HTTP session identifier as `session.id`; avoid this for bearer-style session IDs |
+| `langfuse.context.capture-user-id` | `false` | Export the Servlet principal name or [WebFlux user attribute](#boot-3-request-filters) as `user.id` |
+| `langfuse.context.capture-session-id` | `false` | Export the existing Servlet session ID or [WebFlux session attribute](#boot-3-request-filters) as `session.id`. Never export bearer credentials. |
 
 ## Limitations
 

@@ -14,7 +14,7 @@ The 4.97.0 acceptance test also reads the exact expanded metadata key, not just 
 
 - In 4.97.0 explicit `langfuse.observation.model.name` wins, followed by `litellm.provider.model`, `gen_ai.response.model`, `ai.model.id`, then `gen_ai.request.model`. Request alias and response version must remain distinct. Use a reported response model for receiver attribution; do not pretend the response was present if it was absent.
 - Capture policy applies to automatic model content. The public legacy fluent `input(Object)` / `output(Object)` path uses `String.valueOf` and is not an automatic structured-content or redaction path. Existing framework decorators vary in whether they pre-encode message arrays. A v2 read-back of structured messages must parse once to an actual JSON value.
-- Only add rich usage when a known provider field is available and its inclusion in the enclosing totals is verified. Use disjoint Langfuse buckets; do not estimate unknown values or subtract prior Span usage. Spring AI 1.x's internal tool-loop accumulation remains an upstream limitation.
+- Only add rich usage when a known provider field is available and its inclusion in the enclosing totals is verified. Use disjoint Langfuse buckets; do not estimate unknown values or subtract prior Span usage. For the internal Spring AI 1.x OpenAI tool loop, [opt-in usage validation](spring-boot.md#per-call-openai-usage) can now source per-call counts before aggregation. The baseline without validation still receives cumulative usage.
 
 ### Captured first read-back
 

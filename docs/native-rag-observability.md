@@ -1,5 +1,16 @@
 # Spring AI native RAG observation (P1-2)
+
+In **0.3.0**, managed native embedding observations set
+`langfuse.observation.type=embedding` explicitly. Filter for `EMBEDDING` when reviewing
+embedding usage separately from chat. The earlier read-back results below describe the
+original implementation, which grouped these calls under `GENERATION`. The updated
+live test requires `EMBEDDING` and checks its input tokens separately.
  
+With [per-call usage validation](spring-boot.md#per-call-openai-usage) enabled,
+the local RAG fixture now records 8 + 8 chat tokens and keeps 3 embedding tokens
+separate. The previous 8 + 16 result below is still the default control. The
+live read-back test includes both configurations.
+
 The comparison starts at P1-1 commit `71104b6f6b641d30fa77645faf9bff3f441693a6`. All provider traffic in the fixture uses loopback and synthetic coupon documents. The starter neither changes application requests nor installs an exporter, proxy, global Reactor hook or retrieval engine.
 
 | Native boundary | Spring AI 1.0.9 and 1.1.8 | What the starter does |

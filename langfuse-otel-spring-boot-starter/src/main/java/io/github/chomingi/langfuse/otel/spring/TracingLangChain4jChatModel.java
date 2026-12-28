@@ -99,7 +99,7 @@ public class TracingLangChain4jChatModel implements ChatModel {
     }
 
     private void setRequestAttributes(LangfuseGeneration gen, ChatRequest request) {
-        if (gen == null) return;
+        if (gen == null || !gen.getSpan().isRecording()) return;
 
         ChatRequestParameters effectiveParameters = defaultRequestParameters();
         if (request.parameters() != null) {
@@ -143,20 +143,20 @@ public class TracingLangChain4jChatModel implements ChatModel {
 
 
     private void setResponseAttributes(LangfuseGeneration gen, ChatResponse response) {
-        if (gen == null || response == null) return;
+        if (gen == null || response == null || !gen.getSpan().isRecording()) return;
 
         ModelIdentitySupport.recordResponse(gen.getSpan(), response.modelName());
         LangChain4jTelemetry.recordResponse(gen.getSpan(), response);
 
         TokenUsage usage = response.tokenUsage();
         if (usage != null) {
-            if (usage.inputTokenCount() != null) gen.inputTokens(usage.inputTokenCount());
-            if (usage.outputTokenCount() != null) gen.outputTokens(usage.outputTokenCount());
-            if (usage.totalTokenCount() != null) gen.totalTokens(usage.totalTokenCount());
+            ModelUsageDetails.recordCounts(gen.getSpan(), usage.inputTokenCount(),
+                    usage.outputTokenCount(), usage.totalTokenCount());
         }
 
-        if (response.aiMessage() != null && response.aiMessage().text() != null) {
-            langfuseOtel.recordOutput(gen, response.aiMessage().text());
+        if (langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()) {
+            var message = response.aiMessage();
+            if (message != null) langfuseOtel.recordOutput(gen, message.text());
         }
     }
 }

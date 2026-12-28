@@ -16,7 +16,10 @@ import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.prompt.Prompt;
+import io.micrometer.common.KeyValue;
+import io.micrometer.observation.Observation;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.embedding.EmbeddingOptions;
 import org.springframework.ai.embedding.EmbeddingRequest;
@@ -40,6 +43,7 @@ class SpringAiUsagePresenceTest {
 
     enum Counts {
         MISSING(new EmptyUsage(), null, null, null),
+        PARTIAL(new DefaultUsage(-1, 3, -1), null, "3", null),
         ZERO(new DefaultUsage(0, 0, 0), "0", "0", "0"),
         POSITIVE(new DefaultUsage(5, 3, 8), "5", "3", "8");
 
@@ -77,7 +81,7 @@ class SpringAiUsagePresenceTest {
         var response = chat(counts.usage);
         var empty = chat(new EmptyUsage());
         var zero = chat(new DefaultUsage(0, 0, 0));
-        var chunks = counts == Counts.MISSING
+        var chunks = counts == Counts.MISSING || counts == Counts.PARTIAL
                 ? List.of(empty, response, empty) : List.of(empty, response, zero, empty);
         when(target.stream(request)).thenReturn(Flux.fromIterable(chunks));
         try (var langfuse = langfuse()) {
@@ -115,6 +119,27 @@ class SpringAiUsagePresenceTest {
                     .observation(null, new DefaultEmbeddingModelObservationConvention(), () -> context, registry)
                     .observe(() -> context.setResponse(embedding(counts.usage)));
             assertCounts(counts.input, null, counts.total);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Counts.class)
+    void nativeChatRemovesInvalidUsageFromBothTagSets(Counts counts) {
+        var registry = ObservationRegistry.create();
+        var tracer = new OtelTracer(otel.getOpenTelemetry().getTracer("usage-fixture"),
+                new OtelCurrentTraceContext(), event -> {});
+        try (var langfuse = langfuse()) {
+            registry.observationConfig().observationHandler(new SpringAiNativeObservationHandler(tracer, langfuse, false));
+            var context = ChatModelObservationContext.builder().provider("fixture").prompt(new Prompt("fixture")).build();
+            context.addHighCardinalityKeyValue(KeyValue.of(LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS,
+                    String.valueOf(counts.usage.getPromptTokens())));
+            context.addHighCardinalityKeyValue(KeyValue.of(LangfuseAttributes.GEN_AI_USAGE_OUTPUT_TOKENS,
+                    String.valueOf(counts.usage.getCompletionTokens())));
+            context.addLowCardinalityKeyValue(KeyValue.of(LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS,
+                    String.valueOf(counts.usage.getTotalTokens())));
+            Observation.createNotStarted("native-chat", () -> context, registry)
+                    .observe(() -> context.setResponse(chat(counts.usage)));
+            assertCounts(counts.input, counts.output, counts.total);
         }
     }
 

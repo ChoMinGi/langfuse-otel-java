@@ -97,8 +97,10 @@ public class TracingLangChain4jImageModel implements ImageModel {
         try {
             Response<List<Image>> response = SpanScopeSupport.call(span, () -> delegate.generate(prompt, n));
             try {
-                int count = response.content() != null ? response.content().size() : 0;
-                langfuseOtel.recordOutput(span, count + " image(s) generated");
+                if (span.isRecording() && langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()) {
+                    var images = response.content();
+                    langfuseOtel.recordOutput(span, (images == null ? 0 : images.size()) + " image(s) generated");
+                }
             } catch (Throwable failure) {
                 InstrumentationFailureSupport.rethrowIfFatal(failure);
             }

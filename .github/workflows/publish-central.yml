@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version, for example 0.2.2
+        description: Release version, for example 0.3.0
         required: true
         type: string
       deployment_id:
@@ -75,15 +75,36 @@ jobs:
           echo "sha=$release_sha" >> "$GITHUB_OUTPUT"
           echo "Verified v$VERSION at $release_sha, upload run $RELEASE_RUN_ID, deployment $DEPLOYMENT_ID." >> "$GITHUB_STEP_SUMMARY"
 
+  # Re-evaluate the signed source without credentials. The upload can predate
+  # the manual publication by days. Older 0.2.x tags predate the four modules.
+  quality:
+    needs: [provenance]
+    if: ${{ !startsWith(inputs.version, '0.2.') }}
+    uses: ./.github/workflows/quality.yml
+    with:
+      checkout_ref: ${{ needs.provenance.outputs.sha }}
+
   publish:
     name: publish the existing candidate
-    needs: [provenance]
+    needs: [provenance, quality]
+    if: >-
+      !cancelled() && needs.provenance.result == 'success' &&
+      (needs.quality.result == 'success' ||
+      (startsWith(inputs.version, '0.2.') && needs.quality.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     environment:
       name: central-validation
       url: https://central.sonatype.com/publishing/deployments
     steps:
+      - name: Check the review window after environment approval
+        if: ${{ !startsWith(inputs.version, '0.2.') }}
+        env:
+          WINDOW: ${{ needs.quality.outputs.approval_window }}
+        run: |
+          set -euo pipefail
+          [[ "$WINDOW" == clean || ( "$WINDOW" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$(date -u +%F)" < "$WINDOW" ) ]]
+
       - name: Validate coordinates and publish without rebuilding or re-uploading
         env:
           VERSION: ${{ inputs.version }}
@@ -123,16 +144,27 @@ jobs:
               except urllib.error.HTTPError as error:
                   raise SystemExit('Central API returned HTTP ' + str(error.code)) from None
 
-          status = post('/status?id=' + deployment)
-          assert status['deploymentId'] == deployment, 'Unexpected deployment ID'
-          assert status['deploymentName'] == 'io.github.chomingi:langfuse-otel-java:' + version, 'Unexpected deployment name'
-          expected = {'pkg:maven/io.github.chomingi/' + artifact + '@' + version for artifact in
-              ('langfuse-otel-java', 'langfuse-otel-core', 'langfuse-otel-spring-boot-starter')}
+          # Keep the credentials job self-contained, including for maintenance releases.
+          artifacts = ['langfuse-otel-java', 'langfuse-otel-core', 'langfuse-otel-spring-boot-starter']
+          if tuple(map(int, version.split('.'))) >= (0, 3, 0):
+              artifacts.extend(['langfuse-otel-spring-autoconfigure', 'langfuse-otel-spring-boot4-starter'])
+          expected = {'pkg:maven/io.github.chomingi/' + artifact + '@' + version for artifact in artifacts}
+
+          def read_status():
+              status = post('/status?id=' + deployment)
+              if status['deploymentId'] != deployment:
+                  raise SystemExit('Unexpected deployment ID')
+              if status['deploymentName'] != 'io.github.chomingi:langfuse-otel-java:' + version:
+                  raise SystemExit('Unexpected deployment name')
+              return status
+
+          status = read_status()
           state = status['deploymentState']
           print('Central state:', state, 'coordinates:', status.get('purls', []), flush=True)
           if state == 'VALIDATED':
               coordinates = {purl.split('?', 1)[0].split('#', 1)[0] for purl in status.get('purls', [])}
-              assert expected.issubset(coordinates), 'Missing expected Maven coordinates'
+              if coordinates != expected:
+                  raise SystemExit('Unexpected or missing Maven coordinates')
               post('/deployment/' + deployment)
           elif state not in ('PUBLISHING', 'PUBLISHED'):
               raise SystemExit('Refusing to publish state ' + state)
@@ -142,7 +174,7 @@ jobs:
               if time.monotonic() >= deadline:
                   raise SystemExit('Publication is still pending; inspect this deployment before retrying.')
               time.sleep(15)
-              status = post('/status?id=' + deployment)
+              status = read_status()
               state = status['deploymentState']
               print('Central state:', state, flush=True)
               if state not in ('VALIDATED', 'PUBLISHING', 'PUBLISHED'):
@@ -151,15 +183,16 @@ jobs:
           # Verify already-published coordinates from the public POMs. Keep the PURL check before
           # publication, and never send Central credentials to the public repository.
           ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
-          for artifact in ('langfuse-otel-java', 'langfuse-otel-core', 'langfuse-otel-spring-boot-starter'):
+          for artifact in artifacts:
               url = ('https://repo.maven.apache.org/maven2/io/github/chomingi/' + artifact + '/' +
                   version + '/' + artifact + '-' + version + '.pom')
               with client.open(urllib.request.Request(url), timeout=30) as response:
                   pom = ET.fromstring(response.read())
               group = pom.findtext('m:groupId', namespaces=ns) or pom.findtext('m:parent/m:groupId', namespaces=ns)
               pom_version = pom.findtext('m:version', namespaces=ns) or pom.findtext('m:parent/m:version', namespaces=ns)
-              assert group == 'io.github.chomingi' and pom_version == version, 'Unexpected public POM identity'
-              assert pom.findtext('m:artifactId', namespaces=ns) == artifact, 'Unexpected public artifact'
+              if (group != 'io.github.chomingi' or pom_version != version
+                      or pom.findtext('m:artifactId', namespaces=ns) != artifact):
+                  raise SystemExit('Unexpected public POM identity for ' + artifact)
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
               summary.write('Maven Central deployment `' + deployment + '` is **PUBLISHED**.\n')
               summary.write('Verify public consumer resolution before publishing the GitHub draft.\n')

@@ -271,14 +271,19 @@ public final class LangfuseObservation implements AutoCloseable {
 
         /**
          * Starts without making the observation current. If no parent was supplied, resolves
-         * Context.current() now. If no snapshot was supplied, freezes metadata from that parent,
-         * or uses an empty snapshot. Existing SDK resource defaults remain effective.
+         * Context.current() now. An implicit parent honors managed setters and clear() at start.
+         * An explicit parent uses its stored metadata. An explicit snapshot overrides either source.
          * Nonfatal SDK setup failures produce a non-recording observation retaining the parent link.
          * @return a new observation
          */
         public LangfuseObservation start() {
             Context selectedParent = parent != null ? parent : Context.current();
-            LangfuseTraceContext selectedSnapshot = snapshot != null ? snapshot : LangfuseContext.from(selectedParent);
+            LangfuseTraceContext selectedSnapshot = snapshot;
+            if (selectedSnapshot == null) {
+                selectedSnapshot = parent == null
+                        ? LangfuseContext.implicitObservationSnapshot(selectedParent)
+                        : LangfuseContext.from(selectedParent);
+            }
             if (selectedSnapshot == null) selectedSnapshot = LangfuseTraceContext.builder().build();
             Context boundary = LangfuseContext.storeObservationSnapshot(selectedParent, selectedSnapshot);
             Span span = null;

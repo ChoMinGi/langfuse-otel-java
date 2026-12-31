@@ -6,7 +6,7 @@
 APM에는 원래 스팬을 그대로 보내고 Langfuse에는 AI 호출과 연결에 필요한 부모 스팬을 같은 Trace ID로 보내요.
 Spring을 사용하지 않는 Java 애플리케이션은 Core만 추가해도 돼요.
 
-[English](README.md) &nbsp; [한국어 가이드](https://chomingi.github.io/langfuse-otel-java/ko.html) &nbsp; [첫 실행 예제](examples/first-trace/) &nbsp; [질문하기](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a) &nbsp; [첫 기여 찾기](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
+[English](README.md) &nbsp; [한국어 가이드](https://chomingi.github.io/langfuse-otel-java/ko.html) &nbsp; [첫 실행 예제](examples/first-trace/README.ko.md) &nbsp; [질문하기](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a) &nbsp; [첫 기여 찾기](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
 
 ## 어디서 시작하면 될까요?
 
@@ -27,7 +27,7 @@ Boot 4 스타터는 Spring AI 2와 LangChain4j의 네이티브 관측을 사용�
 
 ## 처음이라면
 
-[첫 실행 예제](examples/first-trace/)는 Java 11 이상과 Langfuse 프로젝트 키로 실행할 수 있어요. 모델 API 키는 필요 없어요.
+[첫 실행 예제](examples/first-trace/README.ko.md)는 Java 11 이상과 Langfuse 프로젝트 키로 실행할 수 있어요. 모델 API 키는 필요 없어요.
 이 예제와 [스레드 간 추적 예제](examples/cross-thread-trace/)는 Maven Central에 배포된 Core 0.2.4를 사용해요.
 첫 실행 예제에서는 고정된 질문과 답변을 보내고, 도구 호출과 답변 생성이 하나의 요청 아래에 연결됐는지 확인해요.
 

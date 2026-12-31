@@ -1,5 +1,7 @@
 # See your first Java trace in Langfuse
 
+[한국어](README.ko.md)
+
 Send a fixed question and answer to Langfuse using **langfuse-otel-core 0.2.4 from Maven Central**.
 The example makes no model calls. Each run creates three observations:
 

@@ -2,8 +2,9 @@
 
 # langfuse-otel-java
 
-**Trace Java AI applications in Langfuse with OpenTelemetry.** Follow tool and model calls in one
-trace and see token counts when the provider reports them.
+**Trace AI calls in Langfuse alongside your existing APM.** On Spring Boot 3 and 4,
+send selected AI spans and their parent chain to Langfuse with the same trace IDs.
+Your APM keeps its original spans. Plain Java applications can use Core independently.
 
 [![CI](https://github.com/ChoMinGi/langfuse-otel-java/actions/workflows/ci.yml/badge.svg)](https://github.com/ChoMinGi/langfuse-otel-java/actions/workflows/ci.yml)
 [![Java Core 11%2B / Starter 17%2B](https://img.shields.io/badge/Java-core%2011%2B%20%7C%20starter%2017%2B-blue)](https://openjdk.org/)
@@ -14,24 +15,22 @@ trace and see token counts when the provider reports them.
 
 | If you use | Start with |
 | --- | --- |
-| Spring AI or LangChain4j in Spring Boot | [Spring Boot starter](#spring-boot-dedicated-exporter-quick-start) for automatic tracing of supported model beans |
-| A provider SDK or your own async code | [Java core](#standalone-no-spring) for explicit tool and model observations |
-| An existing OpenTelemetry SDK | [External mode](#existing-opentelemetry-sdk) with your own exporter |
+| Spring Boot 3 or 4 with an existing APM | [Filtered export](#spring-boot-with-an-existing-apm) for Spring AI and LangChain4j |
+| Spring Boot with a dedicated Langfuse SDK | [Standalone mode](#spring-boot-dedicated-exporter-quick-start) |
+| A provider SDK or your own async code | [Java Core](#standalone-no-spring) for explicit tool and model observations |
+| A Collector already forwarding to Langfuse | [External mode](#existing-opentelemetry-sdk) to avoid double delivery |
 
-**0.2.4** is a production preview. The starter targets
-Spring Boot 3 and supports Spring AI 1 and LangChain4j. Check [compatibility](#compatibility) before installing.
+**Upgrading to 0.3.0?** Review the [migration guide](docs/MIGRATION-0.3.md),
+especially the Boot 3 host dependencies and WebFlux request ID changes.
 The observation API and automatic instrumentation leave input and output capture off by default.
-
-Version 0.2.4 adds an opt-in Spring AI native adapter, Tool Calling and RAG tracing, and richer model
-telemetry. Both artifacts are available from [Maven Central](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core/0.2.4).
-See the [changelog](CHANGELOG.md#024) for scope and limits.
 
 ## Quick start
 
 ### Your first trace (Java 11+, no model API key)
 
-The example sends a fixed question and answer to your Langfuse project. It downloads the
-published core from Maven Central and checks that Langfuse received the trace.
+The [first-trace](examples/first-trace/) and [cross-thread-trace](examples/cross-thread-trace/)
+examples pin Core **0.2.4** from Maven Central. The application setup below targets **0.3.0**.
+The first example sends a fixed question and answer and checks that Langfuse received the trace.
 
 Get your project keys from **Settings → API Keys** in Langfuse. Use the host for your project’s region.
 
@@ -72,28 +71,65 @@ English and Korean are welcome.
 
 ## Add it to your application
 
-### Spring Boot (Dedicated Exporter Quick Start)
+### Spring Boot with an existing APM
 
-Add the starter alongside your existing Spring AI or LangChain4j provider dependency:
+Keep your application's Spring Boot starter, dependency management and AI provider.
+Choose **one** Langfuse starter for your Boot version. Both require Java 17 or later.
+
+**Boot 3** with Spring AI 1 or LangChain4j
 
 ```xml
 <dependency>
     <groupId>io.github.chomingi</groupId>
     <artifactId>langfuse-otel-spring-boot-starter</artifactId>
-    <version>0.2.4</version>
+    <version>0.3.0</version>
 </dependency>
 ```
 
-Or with Gradle (Kotlin DSL):
+**Boot 4** with Spring AI 2 or LangChain4j
+
+```xml
+<dependency>
+    <groupId>io.github.chomingi</groupId>
+    <artifactId>langfuse-otel-spring-boot4-starter</artifactId>
+    <version>0.3.0</version>
+</dependency>
+```
+
+For Gradle, select the matching dependency in `build.gradle.kts`.
 
 ```kotlin
-// build.gradle.kts
 repositories { mavenCentral() }
 
 dependencies {
-    implementation("io.github.chomingi:langfuse-otel-spring-boot-starter:0.2.4")
+    implementation("io.github.chomingi:langfuse-otel-spring-boot-starter:0.3.0") // Boot 3
+    // For Boot 4 replace the line above with
+    // implementation("io.github.chomingi:langfuse-otel-spring-boot4-starter:0.3.0")
 }
 ```
+
+For `additional` mode, Boot 3 needs Actuator and `micrometer-tracing-bridge-otel`.
+The Boot 4 starter includes both. For LangChain4j native chat, include the matching
+`dev.langchain4j:langchain4j-observation` module. If your Collector already routes
+to Langfuse, choose [external mode](#existing-opentelemetry-sdk).
+
+```yaml
+# application.yml
+langfuse:
+  otel-mode: additional
+  host: ${LANGFUSE_HOST}
+  public-key: ${LANGFUSE_PUBLIC_KEY}
+  secret-key: ${LANGFUSE_SECRET_KEY}
+```
+
+Boot's OpenTelemetry SDK controls sampling. The extra exporter forwards recognized
+AI operations, available token counts and minimal local parents. It omits prompts,
+responses, raw span names and arbitrary application attributes. Allow individual
+model names with `langfuse.allowed-models`. See the [filtering rules and limits](docs/spring-boot.md#boot-3-and-4-in-030).
+
+### Spring Boot (Dedicated Exporter Quick Start)
+
+Use the matching starter above with `standalone` to give Langfuse its own SDK and sampling.
 
 ```yaml
 # application.yml
@@ -109,14 +145,10 @@ langfuse:
 *Illustration based on the [Spring AI consumer test](consumer-tests/spring-boot-consumer/src/test/java/com/example/consumer/SpringBootConsumerStandaloneSmokeTest.java).
 The test uses a stub model and checks the exported span locally.*
 
-Calls through supported Spring-managed model proxies now produce observations with model details
-and usage when available. To include prompts and responses, enable
-[content capture](docs/spring-boot.md#input-output-and-exceptions).
-
-This configuration creates a dedicated SDK and exporter. If your application already owns an
-OpenTelemetry SDK, use [external mode](docs/spring-boot.md#choose-the-opentelemetry-sdk).
-The starter leaves provider and web server dependencies to your application. Boot 3 web apps
-also need to review the [Spring 6.2 limitations](SECURITY.md#spring-62-web-framework-limitations).
+Boot 3 uses supported Spring model proxies by default. Boot 4 maps native chat and
+embedding observations into the dedicated SDK. Review the
+[Boot 3 host patch requirements](SECURITY.md#boot-3-host-dependencies-in-030-rc1)
+and [capture policies](docs/spring-boot.md#input-output-and-exceptions) before sending traffic.
 
 ### Standalone (No Spring)
 
@@ -124,16 +156,16 @@ also need to review the [Spring 6.2 limitations](SECURITY.md#spring-62-web-frame
 <dependency>
     <groupId>io.github.chomingi</groupId>
     <artifactId>langfuse-otel-core</artifactId>
-    <version>0.2.4</version>
+    <version>0.3.0</version>
 </dependency>
 ```
 
-Or with Gradle (Kotlin DSL):
+For Gradle, add Core to `build.gradle.kts`.
 
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("io.github.chomingi:langfuse-otel-core:0.2.4")
+    implementation("io.github.chomingi:langfuse-otel-core:0.3.0")
 }
 ```
 
@@ -168,13 +200,13 @@ generation.
 
 Use `LangfuseOtel.externalBuilder(openTelemetry)` in plain Java. In Spring, set
 `langfuse.otel-mode=external` and supply an `OpenTelemetry` bean.
-Your SDK or Collector must export to Langfuse; the library leaves its flush and shutdown to you.
+Your SDK or Collector handles export to Langfuse, flushing and shutdown.
 The [SDK setup guide](docs/spring-boot.md#choose-the-opentelemetry-sdk) covers bean selection,
 the OTLP endpoint, and authentication headers.
 
 ### Native Spring AI Observation (opt-in)
 
-If Spring AI already emits Micrometer observations through your OpenTelemetry SDK, set
+On **Boot 3**, if Spring AI already emits Micrometer observations through your OpenTelemetry SDK, set
 `langfuse.otel-mode=external` and `langfuse.spring-ai.instrumentation=native`. Keep the Boot
 observation registry and Micrometer OTel bridge enabled. Decorator mode remains the default.
 
@@ -191,10 +223,11 @@ starter's Langfuse metadata and opt-in redaction and capture policies to that si
 See the [reproducible trace comparison](docs/native-observation-p0-verification.md) and
 [configuration and logging boundaries](docs/spring-boot.md#opt-in-to-native-spring-ai-observation-tracing).
 
-**Tool calling limitation:** With Spring AI 1.0.9 or 1.1.8's internal tool execution loop,
-Spring AI can report cumulative usage on a later model observation. The native adapter
-avoids duplicate spans but does not correct those usage values. Summing them across
-model observations can overcount tokens ([synthetic reproduction: 34 reported vs. 26 actual](https://github.com/ChoMinGi/langfuse-otel-java/blob/71104b6f6b641d30fa77645faf9bff3f441693a6/docs/native-tool-usage-upstream-repro.md)).
+**Tool calling on Boot 3.** In Spring AI 1.0.9 and 1.1.8, the internal tool loop can
+report cumulative usage on later observations. Summing those observations can overcount
+tokens. When using the native adapter in `external` mode, you can enable
+[per-call OpenAI usage validation](docs/spring-boot.md#per-call-openai-usage)
+to record verified provider counts. Boot 4 and `additional` retain the reported totals.
 
 For application-managed Spring AI tool loops, the [native tool workflow guide](docs/native-tool-observability.md)
 shows how to correlate provider tool IDs without changing the trace hierarchy. Disable Spring AI's internal tool
@@ -215,7 +248,9 @@ continues to use the application's exporter settings.
 
 ## What gets traced
 
-The starter supports these model calls through Spring-managed proxies:
+Boot 4 uses native observations. See the [Boot 3 and 4 guide](docs/spring-boot.md#boot-3-and-4-in-030)
+for export modes and coverage. The **Boot 3 decorators** support the following model calls
+through Spring-managed proxies.
 
 | Framework | Model calls |
 | --- | --- |
@@ -227,6 +262,8 @@ Errors include the exception type by default. Input, output, exception messages,
 require opt-in. See the [method list and proxy limits](docs/spring-boot.md#what-gets-traced).
 
 ## Features
+
+The Boot 3 starter offers additional instrumentation options.
 
 - Add `@ObserveGeneration` to a Spring service method to record a generation.
 - Attach user/session IDs, tags, and request metadata to child observations.
@@ -241,22 +278,24 @@ The [observation guide](docs/OBSERVATION-API.md#prompt-versioning-with-the-legac
 
 | Dependency | Tested version / requirement |
 | --- | --- |
-| Java | Core: 11, 17, 21; starter: 17, 21 |
-| OpenTelemetry SDK | 1.66.0 |
-| Spring Boot | 3.5.16 |
-| Spring AI | 1.0.9 / 1.1.8 |
-| LangChain4j | 1.0.0 / 1.18.0 |
+| Java | 11, 17, 21 for Core and 17, 21 for both starters |
+| OpenTelemetry SDK | Core baseline 1.69.0, Boot 4 starter baseline 1.68.0 |
+| Spring Boot 3.5.16 | Spring AI 1.0.9 and 1.1.8, LangChain4j 1.0.0 and 1.18.0 |
+| Spring Boot 4.2.1 | Spring AI 2.1.1 |
+| LangChain4j native observations | 1.25.0-beta35 on Boot 3 and 4 |
 | langfuse-java | 0.2.0, optional prompt client |
 | Langfuse Cloud | OTLP v4 ingestion and Observations API v2 |
 | Langfuse self-hosted | OTLP requires v3.22.0+; API v2 read-back requires v4. CI tests Core on 4.41.0 and the framework on 4.97.0. |
 
 Framework consumer tests exercise chat calls in non-web Boot applications. Adapter tests also cover
-streaming, embeddings, and images. See [test coverage](docs/spring-boot.md#test-coverage) and the
-[0.2.4 release audit](docs/verification/RELEASE-0.2.4.md).
+streaming, embeddings, and images. See the [packaged consumer matrix](consumer-tests/dual-spring/README.md)
+and [test coverage](docs/spring-boot.md#test-coverage).
 
 ## Production-preview limitations
 
-- Automatic tracing requires a call through a supported Spring proxy. Direct provider calls and
+- `additional` follows the host's sampling policy. Queue limits, late parents and transport
+  failures can leave gaps. It does not guarantee delivery or replay failed batches.
+- Boot 3 decorator tracing requires a call through a supported Spring proxy. Direct provider calls and
   non-proxyable model types need explicit instrumentation.
 - Provider-owned executors may need explicit context propagation. Configure application timeouts:
   observations remain open until completion, failure, or cancellation.
@@ -264,13 +303,12 @@ streaming, embeddings, and images. See [test coverage](docs/spring-boot.md#test-
 - Spring AOT and GraalVM native-image builds are not tested or supported.
 
 See the [adapter limits](docs/spring-boot.md#limitations) and [data collection policy](SECURITY.md).
-Boot 4 and Spring AI 2 are planned for a later starter line; see the [roadmap](ROADMAP.md) and
-[maintenance policy](SECURITY.md#supported-versions).
+For support windows see the [maintenance policy](SECURITY.md#supported-versions).
 
 ## More documentation
 
 - [Examples](examples/): first trace, Spring AI, and LangChain4j applications.
-- [Migration from 0.1.x](docs/MIGRATION-0.2.md).
+- [Migration to 0.3.0](docs/MIGRATION-0.3.md) and [migration from 0.1.x](docs/MIGRATION-0.2.md).
 - [Design](docs/DESIGN.md): lifecycle, context propagation, and SDK ownership.
 - [Changelog](CHANGELOG.md) and [release notes](https://github.com/ChoMinGi/langfuse-otel-java/releases).
 

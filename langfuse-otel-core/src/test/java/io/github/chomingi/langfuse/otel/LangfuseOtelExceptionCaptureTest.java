@@ -12,6 +12,10 @@ import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -120,6 +124,93 @@ class LangfuseOtelExceptionCaptureTest {
                 .contains("Caused by:")
                 .contains("Suppressed:")
                 .doesNotContain("top-secret", "cause-secret", "suppressed-secret");
+    }
+
+    @Test
+    void redactorSeesSuppressedExceptionsInOrderAndCyclesBeforeTruncation() {
+        RuntimeException root = new RuntimeException("root-secret");
+        Exception first = new IllegalArgumentException("first-secret");
+        Exception second = new IllegalStateException("second-secret");
+        root.addSuppressed(first);
+        root.addSuppressed(second);
+        first.initCause(root);
+        root.initCause(second);
+        for (Throwable error : new Throwable[]{root, first, second}) {
+            error.setStackTrace(new StackTraceElement[0]);
+        }
+        String expected = "java.lang.RuntimeException\n"
+                + "\tSuppressed: java.lang.IllegalArgumentException\n"
+                + "\tCaused by: [CIRCULAR REFERENCE: java.lang.RuntimeException]\n"
+                + "\tSuppressed: java.lang.IllegalStateException\n"
+                + "Caused by: [CIRCULAR REFERENCE: java.lang.IllegalStateException]\n";
+        ExceptionCapturePolicy policy = ExceptionCapturePolicy.builder()
+                .captureStackTrace(true)
+                .redactor((type, content) -> content.equals(expected) ? "redacted" : null)
+                .maxLength(6)
+                .build();
+        try (LangfuseOtel client = LangfuseOtel.externalBuilder(externalOpenTelemetry())
+                .exceptionCapturePolicy(policy).build()) {
+            Span span = client.getTracer().spanBuilder("cycle").startSpan();
+            client.recordException(span, root);
+            span.end();
+        }
+        assertThat(onlyExceptionEvent(onlySpan()).getAttributes().get(EXCEPTION_STACKTRACE)).isEqualTo("redact");
+    }
+
+    @ParameterizedTest(name = "deep throwable graph, suppressed={0}")
+    @ValueSource(booleans = {false, true})
+    void deepThrowableGraphsEndTheObservationWithOneBoundedExceptionEvent(boolean suppressed) {
+        ExceptionCapturePolicy.Builder policy = ExceptionCapturePolicy.builder()
+                .captureStackTrace(true).maxLength(64);
+        if (!suppressed) {
+            // The redactor must see the leaf even though only the first 64 characters are exported.
+            policy.redactor((type, stack) -> stack.contains(IllegalStateException.class.getName()) ? stack : null);
+        }
+        try (LangfuseOtel client = LangfuseOtel.externalBuilder(externalOpenTelemetry())
+                .exceptionCapturePolicy(policy.build()).build();
+             LangfuseObservation observation = client.observation("deep", ObservationType.SPAN).start()) {
+            observation.fail(deepError(10_000, suppressed));
+        }
+
+        SpanData span = onlySpan();
+        assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+        var attributes = onlyExceptionEvent(span).getAttributes();
+        assertThat(attributes.get(EXCEPTION_TYPE)).isEqualTo(RuntimeException.class.getName());
+        assertThat(attributes.get(EXCEPTION_MESSAGE)).isNull();
+        assertThat(attributes.get(EXCEPTION_STACKTRACE)).hasSize(64)
+                .startsWith("java.lang.RuntimeException\n" + (suppressed ? "\tSuppressed: " : "Caused by: "))
+                .doesNotContain("secret");
+    }
+
+    @Test
+    void oversizedStackIsOmittedWithoutGivingTheRedactorAPartialGraph() {
+        AtomicBoolean invoked = new AtomicBoolean();
+        ExceptionCapturePolicy policy = ExceptionCapturePolicy.builder().captureStackTrace(true)
+                .redactor((type, stack) -> {
+                    invoked.set(true);
+                    return stack;
+                }).build();
+        try (LangfuseOtel client = LangfuseOtel.externalBuilder(externalOpenTelemetry())
+                .exceptionCapturePolicy(policy).build()) {
+            // The indentation alone exceeds one million characters.
+            client.observation("large", ObservationType.SPAN).start().fail(deepError(1_500, true));
+        }
+
+        assertThat(invoked).isFalse();
+        var attributes = onlyExceptionEvent(onlySpan()).getAttributes();
+        assertThat(attributes.get(EXCEPTION_TYPE)).isEqualTo(RuntimeException.class.getName());
+        assertThat(attributes.get(EXCEPTION_STACKTRACE)).isNull();
+    }
+
+    private static Throwable deepError(int depth, boolean suppressed) {
+        Throwable error = new IllegalStateException("leaf-secret");
+        for (int i = 0; i < depth; i++) {
+            RuntimeException parent = new RuntimeException("secret", suppressed ? null : error);
+            parent.setStackTrace(new StackTraceElement[0]);
+            if (suppressed) parent.addSuppressed(error);
+            error = parent;
+        }
+        return error;
     }
 
     @Test

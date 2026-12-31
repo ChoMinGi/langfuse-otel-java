@@ -88,6 +88,28 @@ class LangfuseObservationFailureTest {
         observation.close(); assertEquals(1, ends.get());
     }
 
+    @Test void recordingCheckFailuresRespectTheObservationErrorAndEndContract() {
+        for (Error failure : new Error[]{new AssertionError(), new LinkageError()}) {
+            AtomicInteger ends = new AtomicInteger();
+            Span span = span((name, args) -> {
+                if (name.equals("isRecording")) throw failure;
+                if (name.equals("end")) ends.incrementAndGet();
+                return null;
+            });
+            LangfuseObservation observation = builder(span).start();
+            if (failure instanceof LinkageError) {
+                assertSame(failure, assertThrows(LinkageError.class, () -> observation.input("value")));
+                assertSame(failure, assertThrows(LinkageError.class, () -> observation.fail(new RuntimeException())));
+            } else {
+                assertDoesNotThrow(() -> observation.input("value"));
+                assertDoesNotThrow(() -> observation.fail(new RuntimeException()));
+            }
+            assertEquals(1, ends.get());
+            observation.close();
+            assertEquals(1, ends.get());
+        }
+    }
+
     private static LangfuseObservation.Builder builder(Span span) {
         return new LangfuseObservation.Builder(tracer(span), ContentCapturePolicy.metadataOnly(),
                 ExceptionCapturePolicy.typeOnly(), "operation", ObservationType.SPAN);
@@ -103,6 +125,7 @@ class LangfuseObservationFailureTest {
             action.apply(method.getName(), args);
             if (method.getName().equals("storeInContext")) return ((Context) args[0]).with(Span.getInvalid());
             if (method.getName().equals("getSpanContext")) return SpanContext.getInvalid();
+            if (method.getName().equals("isRecording")) return true;
             if (method.getReturnType() == boolean.class) return false;
             return method.getReturnType() == void.class ? null : proxy;
         });

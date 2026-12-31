@@ -88,7 +88,7 @@ public class TracingLangChain4jEmbeddingModel implements EmbeddingModel {
     }
 
     private void setRequestAttributes(Span span, List<TextSegment> segments) {
-        if (!langfuseOtel.getContentCapturePolicy().isInputCaptureEnabled()) return;
+        if (!span.isRecording() || !langfuseOtel.getContentCapturePolicy().isInputCaptureEnabled()) return;
         if (segments == null || segments.isEmpty()) return;
 
         if (segments.size() == 1) {
@@ -102,16 +102,15 @@ public class TracingLangChain4jEmbeddingModel implements EmbeddingModel {
     }
 
     private void setResponseAttributes(Span span, Response<List<Embedding>> response) {
-        if (response == null) return;
+        if (response == null || !span.isRecording()) return;
 
         TokenUsage usage = response.tokenUsage();
         if (usage != null) {
-            if (usage.inputTokenCount() != null)
-                span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS, (long) usage.inputTokenCount());
-            if (usage.totalTokenCount() != null)
-                span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS, (long) usage.totalTokenCount());
+            ModelUsageDetails.recordCounts(span, usage.inputTokenCount(),
+                    null, usage.totalTokenCount());
         }
 
+        if (!langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()) return;
         int embeddingCount = response.content() != null ? response.content().size() : 0;
         langfuseOtel.recordOutput(span, embeddingCount + " embedding(s)");
     }

@@ -82,6 +82,11 @@ public final class ExceptionCapturePolicy {
         return maxLength;
     }
 
+    // A custom redactor may depend on text beyond the exported prefix.
+    boolean hasCustomRedactor() {
+        return redactor != IDENTITY_REDACTOR;
+    }
+
     String capture(ExceptionCaptureType type, String value) {
         return capture(type, value, false);
     }
@@ -146,7 +151,9 @@ public final class ExceptionCapturePolicy {
         }
 
         /**
-         * Enables or disables stack-trace capture.
+         * Enables or disables stack-trace capture. A custom redactor receives a complete
+         * rendering. If it would exceed the larger of 1,048,576 UTF-16 code units and the
+         * configured maximum length, the stack detail is omitted instead.
          *
          * @param enabled whether stack traces may be recorded
          * @return this builder

@@ -67,7 +67,8 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
         BoundedTextAccumulator accumulated;
         StreamingChatResponseHandler tracingHandler;
         try {
-            accumulated = langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()
+            accumulated = state.span() != null && state.span().isRecording()
+                    && langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()
                     ? new BoundedTextAccumulator(langfuseOtel.getContentCapturePolicy().getMaxLength())
                     : null;
             tracingHandler = tracingHandler(handler, state, accumulated, new AtomicBoolean(true));
@@ -195,7 +196,7 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
                     .setAttribute(LangfuseAttributes.GEN_AI_SYSTEM, "langchain4j")
                     .startSpan();
             LangfuseContext.applyTo(span, traceContext);
-            setRequestAttributesOnSpan(span, chatRequest);
+            if (span.isRecording()) setRequestAttributesOnSpan(span, chatRequest);
 
             InvocationState state = new InvocationState(span, traceContext);
             Context invocationContext = storeStateSafely(
@@ -237,7 +238,7 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
     private StreamingChatResponseHandler tracingHandler(StreamingChatResponseHandler handler,
                                                          InvocationState state,
                                                          BoundedTextAccumulator accumulated,
-                                                         AtomicBoolean firstChunk) {
+                                                         AtomicBoolean firstText) {
         InvocationHandler invocationHandler = (proxy, method, arguments) -> {
             if (method.getDeclaringClass() == Object.class) {
                 return invokeObjectMethod(proxy, method, arguments);
@@ -259,7 +260,7 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
                     return onError(handler, method, callbackArguments, state);
                 }
                 if ("onPartialResponse".equals(methodName)) {
-                    recordPartial(state, callbackArguments, accumulated, firstChunk);
+                    recordPartial(state, callbackArguments, accumulated, firstText);
                 }
                 Object[] forwardedArguments = wrapStreamingContext(callbackArguments, state);
                 try {
@@ -324,17 +325,21 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
     private void recordPartial(InvocationState state,
                                Object[] arguments,
                                BoundedTextAccumulator accumulated,
-                               AtomicBoolean firstChunk) {
+                               AtomicBoolean firstText) {
         try {
-            if (state.span() != null && firstChunk.compareAndSet(true, false)) {
-                state.span().setAttribute(LangfuseAttributes.OBSERVATION_COMPLETION_START_TIME,
+            if (arguments.length == 0 || (accumulated == null && !firstText.get())) return;
+            Span span = state.span();
+            if (span == null || !span.isRecording()) return;
+            String partial = partialText(arguments[0]);
+            // A whitespace token is still text. Empty transport events do not start completion.
+            if (partial == null || partial.isEmpty()) return;
+            if (firstText.compareAndSet(true, false)) {
+                span.setAttribute(LangfuseAttributes.OBSERVATION_COMPLETION_START_TIME,
                         java.time.Instant.now().toString());
             }
-            if (accumulated != null && arguments.length > 0) {
-                String partial = partialText(arguments[0]);
-                if (partial != null) accumulated.append(partial);
-            }
+            if (accumulated != null) accumulated.append(partial);
         } catch (Throwable failure) {
+            if (accumulated != null) accumulated.discard();
             if (InstrumentationFailureSupport.isFatal(failure)) {
                 terminateWithError(state, failure);
             }
@@ -400,14 +405,27 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
             if (!state.markCancelled()) return null;
 
             try {
-                return invokeWithContext(state, method, delegateHandle,
+                Object result = invokeWithContext(state, method, delegateHandle,
                         arguments == null ? new Object[0] : arguments);
+                recordCancellation(state.span());
+                return result;
             } catch (Throwable failure) {
                 recordException(state, failure);
                 throw failure;
             } finally {
                 endState(state);
             }
+        }
+    }
+
+    private void recordCancellation(Span span) {
+        try {
+            if (span != null && span.isRecording()) {
+                span.setAttribute(LangfuseAttributes.OBSERVATION_STATUS_MESSAGE, "cancelled");
+            }
+        } catch (Throwable failure) {
+            InstrumentationFailureSupport.rethrowIfFatal(failure);
+            log.debug("Could not record LangChain4j cancellation");
         }
     }
 
@@ -673,7 +691,7 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
     }
 
     private void setRequestAttributes(LangfuseGeneration gen, ChatRequest request) {
-        if (gen == null) return;
+        if (gen == null || !gen.getSpan().isRecording()) return;
 
         ChatRequestParameters effectiveParameters = defaultRequestParameters();
         if (request.parameters() != null) {
@@ -693,26 +711,22 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
 
     private void setResponseAttributesOnSpan(Span span, ChatResponse response,
                                              BoundedTextAccumulator accumulated) {
-        if (response == null) return;
+        if (response == null || !span.isRecording()) return;
 
         ModelIdentitySupport.recordResponse(span, response.modelName());
         LangChain4jTelemetry.recordResponse(span, response);
 
         TokenUsage usage = response.tokenUsage();
         if (usage != null) {
-            if (usage.inputTokenCount() != null)
-                span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS, (long) usage.inputTokenCount());
-            if (usage.outputTokenCount() != null)
-                span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_OUTPUT_TOKENS, (long) usage.outputTokenCount());
-            if (usage.totalTokenCount() != null)
-                span.setAttribute(LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS, (long) usage.totalTokenCount());
+            ModelUsageDetails.recordCounts(span, usage.inputTokenCount(),
+                    usage.outputTokenCount(), usage.totalTokenCount());
         }
 
         // Prefer complete response text, fall back to accumulated partials
-        String output = null;
-        if (response.aiMessage() != null && response.aiMessage().text() != null) {
-            output = response.aiMessage().text();
-        } else if (accumulated != null && !accumulated.overflowed() && accumulated.length() > 0) {
+        if (accumulated == null) return;
+        var message = response.aiMessage();
+        String output = message == null ? null : message.text();
+        if (output == null && !accumulated.overflowed() && accumulated.length() > 0) {
             output = accumulated.toString();
         }
         if (output != null) {
@@ -721,18 +735,18 @@ public class TracingStreamingLangChain4jChatModel implements StreamingChatModel,
     }
 
     private void setSyncResponseAttributes(LangfuseGeneration gen, ChatResponse response) {
-        if (gen == null || response == null) return;
+        if (gen == null || response == null || !gen.getSpan().isRecording()) return;
 
         ModelIdentitySupport.recordResponse(gen.getSpan(), response.modelName());
         LangChain4jTelemetry.recordResponse(gen.getSpan(), response);
         TokenUsage usage = response.tokenUsage();
         if (usage != null) {
-            if (usage.inputTokenCount() != null) gen.inputTokens(usage.inputTokenCount());
-            if (usage.outputTokenCount() != null) gen.outputTokens(usage.outputTokenCount());
-            if (usage.totalTokenCount() != null) gen.totalTokens(usage.totalTokenCount());
+            ModelUsageDetails.recordCounts(gen.getSpan(), usage.inputTokenCount(),
+                    usage.outputTokenCount(), usage.totalTokenCount());
         }
-        if (response.aiMessage() != null && response.aiMessage().text() != null) {
-            langfuseOtel.recordOutput(gen, response.aiMessage().text());
+        if (langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()) {
+            var message = response.aiMessage();
+            if (message != null) langfuseOtel.recordOutput(gen, message.text());
         }
     }
 

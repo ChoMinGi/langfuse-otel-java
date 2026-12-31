@@ -12,15 +12,22 @@ We aim to acknowledge reports within 72 hours and provide an initial severity as
 
 ## Scope
 
-This library transmits LLM trace data to Langfuse via OTLP/HTTP. The following data may be sent as span attributes:
+This library sends trace data to Langfuse via OTLP/HTTP. In `additional` mode,
+the extra exporter keeps recognized AI operations, token counts, explicitly
+allowed model names and minimal local parent spans. It omits prompt and response
+text, arbitrary host attributes, events and resource tags. These rules apply
+only to that destination. Review the original APM and any routes in your Collector
+separately. See [filtering and sampling](docs/spring-boot.md#boot-3-and-4-in-030).
+
+Core and the Boot 3 adapters can include the following attributes depending on your settings.
 
 | Data Type | When Sent | How to Opt Out |
 |-----------|-----------|----------------|
 | Prompts & completions | Only when automatic input/output capture is explicitly enabled, or the core fluent API is called explicitly | Keep `langfuse.content.capture-input/output=false` (default) |
 | Embedding input text | Only when automatic input capture is explicitly enabled | Keep `langfuse.content.capture-input=false` (default) |
 | Image prompts | Only when automatic input capture is explicitly enabled | Keep `langfuse.content.capture-input=false` (default) |
-| Principal name | Only when HTTP context user capture is explicitly enabled | Keep `langfuse.context.capture-user-id=false` (default) |
-| HTTP session ID | Only when HTTP context session capture is explicitly enabled | Keep `langfuse.context.capture-session-id=false` (default) |
+| Servlet principal name or WebFlux user attribute | Only when HTTP context user capture is explicitly enabled | Keep `langfuse.context.capture-user-id=false` (default) |
+| Servlet session ID or WebFlux session attribute | Only when HTTP context session capture is explicitly enabled | Keep `langfuse.context.capture-session-id=false` (default) |
 | Exception message and stack trace | Only when each exception detail is explicitly enabled | Keep `langfuse.exception.capture-message/stack-trace=false` (default) |
 | Token counts | All model calls | Sent when available |
 | Model parameters | All model calls | Sent when available |
@@ -32,7 +39,7 @@ Spring AI streaming never retains an unbounded completion. If the raw completion
 Legacy core fluent calls such as `LangfuseGeneration.input(value)` are treated as an intentional caller opt-in and do not use the automatic capture policy. The new observation API applies the policy, as described below.
 
 Trace-wide context can include trace name, user/session IDs, tags, metadata, version, release, and
-environment. Version 0.2 copies those values to same-trace descendants created by the library and,
+environment. Core copies those values to same-trace descendants created by the library and,
 in an owned SDK, to descendants handled by its span processor. Treat every copied field as
 exportable data. When an application shares an external OpenTelemetry SDK with multiple exporters,
 attributes applied to library/starter spans are available to every configured exporter, not only
@@ -40,6 +47,11 @@ Langfuse. Raw spans created by other instrumentation are not modified in externa
 application configures its own propagation.
 
 HTTP session IDs can be bearer credentials in some deployments. Do not enable session capture unless the value is non-secret and approved for export. Prefer an application-defined opaque analytics session identifier set explicitly on a trace.
+
+The [Boot 3 WebFlux filter](docs/spring-boot.md#boot-3-request-filters) now reads
+only application-supplied exchange attributes for enabled IDs. The application
+must verify their source. Never copy raw headers or cookies into these attributes
+or resolve a session solely for telemetry.
 
 Exceptions frequently contain response bodies, prompts, URLs, or credentials. Automatic instrumentation records only `exception.type` by default. Enabling message or stack capture with zero `ExceptionRedactor` beans uses the identity redactor, so the selected details are exported unchanged except for the independent `langfuse.exception.max-length` limit. Exactly one bean processes details before truncation. Multiple beans, redactor failures, or a `null` result fail closed. Treat one reviewed, thread-safe exception redactor as mandatory in production before enabling sensitive details.
 
@@ -77,8 +89,91 @@ The standalone transport contract test also verifies that cross-origin redirects
 
 | Version | Supported |
 |---------|-----------|
-| 0.2.x   | Supported — Spring Boot 3 / Spring AI 1 |
-| 0.1.x   | No longer maintained; upgrade to the 0.2.x line |
+| 0.3.x | Spring Boot 3 with Spring AI 1, Spring Boot 4 with Spring AI 2, and standalone Core |
+| 0.2.x | Maintenance for six months from publication of 0.3.0 |
+| 0.1.x | No longer maintained |
+
+Maintenance covers critical vulnerabilities and regressions owned by this library.
+Upstream dependencies retain their own support lifecycles.
+
+## Release dependency checks
+
+We scan the full aggregate SBOM, including optional and provided dependencies but
+excluding tests. After installing all modules locally with Maven, we also scan
+four isolated consumer runtime SBOMs.
+Each consumer declares just one JAR (Core, shared auto-configuration, Boot 3 starter
+or Boot 4 starter) without a parent or imported BOM. These checks cover what the
+JAR brings into an application. The application's own platform and features can
+introduce additional dependencies.
+
+- **Any runtime HIGH or CRITICAL blocks release without exception.**
+- Aggregate-only HIGH or CRITICAL findings also block release by default. A maintainer
+  must review the risk and approve the exact release version and complete set of
+  aggregate-only HIGH and CRITICAL findings. The approval must be stored outside
+  the repository and unexpired at release time. No approval ships with the project.
+  See the [release runbook](RELEASING.md#review-the-five-dependency-scans).
+
+### Boot 3 dependency review for 0.3.0
+
+The 2026-12-28 local build of 0.3.0 used Trivy 0.72.0 with the 01:20 UTC
+database. The four isolated consumer runtimes had no High or Critical
+findings. The aggregate contained the four entries in the table below.
+All four JARs contained the same compiled classes as the revised WebFlux
+build. These results do not cover applications that supply their own Spring
+dependencies. No exception is granted by this document.
+
+The release maintainer should verify the exact release digest in CI, review
+the four findings against the host guidance below, and rerun the five scans
+when the Spring baseline changes. Use the patched Boot 3 platform where
+available or a supported Boot 4 platform. Do not extend an exception to host
+applications or carry it forward to another release.
+
+### Boot 3 host dependencies in 0.3.0-rc.1
+
+The local scan on 2026-12-28 used Trivy 0.72.0 with its 2026-12-25 19:14 UTC
+database snapshot and found **four aggregate findings across three CVEs**
+on the Boot 3 compatibility baseline. The [local comparison](docs/verification/SBOM-0.3.0-rc.1.ko.md) records all four runtime scans.
+The [WebFlux follow-up](docs/verification/WEBFLUX-SESSION-0.3.0.ko.md) compares
+the revised starter with RC.1 using the 2026-12-28 01:20 UTC database.
+Neither assessment grants release approval.
+The starter declares Boot and web APIs as optional, and shared auto-configuration
+uses Boot auto-configuration with provided scope. The aggregate marks both
+`spring-boot-autoconfigure` and `spring-beans` as required. None of the four exact
+component versions below appears in the isolated consumer runtimes. In the
+[Boot 3.5.16 sample host](docs/verification/BOOT3-DEPENDENCIES.ko.md), Trivy flagged
+`spring-boot-autoconfigure` and `spring-beans` with or without the Langfuse starter.
+
+| Aggregate component | Trivy finding | What to check in the host application |
+| --- | --- | --- |
+| `spring-boot-autoconfigure` 3.5.16 | CRITICAL [CVE-2026-59414](https://spring.io/security/cve-2026-59414/) | A trailing slash can cause a `PathRequest` authorization rule to miss a protected path. |
+| `spring-boot-actuator-autoconfigure` 3.5.16 | CRITICAL [CVE-2026-59414](https://spring.io/security/cve-2026-59414/) | The same mismatch can affect Actuator paths protected through `EndpointRequest`. |
+| `spring-beans` 6.2.19 | HIGH [CVE-2026-59282](https://spring.io/security/cve-2026-59282/) | Binding user-controlled property paths to nested fields of a self-populating list's elements can exhaust heap memory. |
+| `spring-web` 6.2.19 | HIGH [CVE-2026-47889](https://spring.io/security/cve-2026-47889/) | WebFlux on the Jetty 12 Core reactive adapter can omit `SameSite` when writing response cookies. |
+
+The starter registers an optional health indicator, binds `langfuse` configuration
+and reads request context. It does not configure those security matchers or bind
+user input to self-populating lists. In the scanned build (`28221be`), opt-in
+WebFlux capture could trigger Spring session handling and indirectly affect
+response cookies. The revised filter no longer calls `getSession()` or
+`getPrincipal()`. The host can still write cookies through the affected adapter.
+Review its security rules, binding targets and server adapter before assessing exposure.
+
+**Upgrade the host platform.** For these advisories Spring lists Boot **3.5.18**
+and Framework **6.2.20** as the first fixes on their respective lines, both through
+Enterprise support. For public fixes, migrate to a supported, patched Boot 4 stack
+with the [separate Boot 4 starter](docs/MIGRATION-0.3.md#choose-one-entry-point).
+Verify both resolved versions and rescan the application. Updating the Langfuse
+starter alone does not patch the host's Spring dependencies.
+Keep your existing Boot starter or add `org.springframework.boot:spring-boot-starter`
+under your own parent or BOM if Langfuse previously supplied Boot. The Boot 3
+starter still provides AspectJ for `@ObserveGeneration`.
+
+## Historical dependency checks (0.2.x)
+
+These results describe earlier builds and scanner databases. They do not establish
+the status of 0.3.0 or approve any findings.
+
+### September 2026 dependency hardening (0.2.1)
 
 The `0.2.1` release uses Netty `4.1.138.Final` and Tomcat `10.1.59` while retaining
 Spring Boot `3.5.16`. Tomcat `10.1.58` was not released; see the
@@ -130,8 +225,4 @@ filters do not implement the affected view/rendering/router features. An applica
 MVC/WebFlux must independently review its configuration and use supported patched framework
 versions. A fully patched public web stack requires a coordinated Boot 4 migration; overriding
 only the Framework version under Boot 3 is not a supported migration. No vulnerability exclusions
-or severity downgrades are used by this project.
-
-When `0.3.0` moves the starter to Spring Boot 4 and Spring AI 2, `0.2.x` will remain in maintenance
-for six months. That window covers critical vulnerabilities and regressions owned by this library;
-it does not extend the support lifecycle of Spring Boot 3 or other upstream dependencies.
+or severity downgrades were used in this check.

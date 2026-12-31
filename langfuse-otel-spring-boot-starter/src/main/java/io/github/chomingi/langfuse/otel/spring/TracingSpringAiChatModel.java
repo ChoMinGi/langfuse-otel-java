@@ -13,6 +13,7 @@ import io.opentelemetry.context.Context;
 import io.opentelemetry.context.ContextKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.EmptyUsage;
@@ -28,6 +29,7 @@ import reactor.util.context.ContextView;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -60,8 +62,10 @@ public class TracingSpringAiChatModel implements ChatModel {
         LangfuseGeneration gen = null;
         try {
             gen = new LangfuseGeneration(langfuseOtel.getTracer(), resolveSpanName());
-            gen.system("spring-ai");
-            setRequestAttributes(gen, prompt);
+            if (gen.getSpan().isRecording()) {
+                gen.system("spring-ai");
+                setRequestAttributes(gen, prompt);
+            }
         } catch (Throwable failure) {
             InstrumentationFailureSupport.endQuietly(gen);
             gen = null;
@@ -100,7 +104,7 @@ public class TracingSpringAiChatModel implements ChatModel {
             Span createdSpan = null;
             AtomicBoolean spanEnded;
             BoundedTextAccumulator accumulated;
-            AtomicBoolean firstChunk;
+            AtomicBoolean awaitingText;
             AtomicBoolean streamCompleted;
             AtomicReference<StreamFailure> streamFailure;
             Context invocationContext;
@@ -125,13 +129,16 @@ public class TracingSpringAiChatModel implements ChatModel {
                         .setAttribute(LangfuseAttributes.GEN_AI_OPERATION_NAME, "chat")
                         .setAttribute(LangfuseAttributes.GEN_AI_SYSTEM, "spring-ai")
                         .startSpan();
-                LangfuseContext.applyFrom(createdSpan, parentContext);
-                setRequestAttributesOnSpan(createdSpan, prompt, capturePolicy);
+                boolean recording = createdSpan.isRecording();
+                if (recording) {
+                    LangfuseContext.applyFrom(createdSpan, parentContext);
+                    setRequestAttributesOnSpan(createdSpan, prompt, capturePolicy);
+                }
                 spanEnded = new AtomicBoolean(false);
-                accumulated = capturePolicy.isOutputCaptureEnabled()
+                accumulated = recording && capturePolicy.isOutputCaptureEnabled()
                         ? new BoundedTextAccumulator(capturePolicy.getMaxLength())
                         : null;
-                firstChunk = new AtomicBoolean(true);
+                awaitingText = new AtomicBoolean(true);
                 streamCompleted = new AtomicBoolean(false);
                 streamFailure = new AtomicReference<>();
                 invocationContext = parentContext.with(createdSpan).with(failureKey, streamFailure);
@@ -164,15 +171,15 @@ public class TracingSpringAiChatModel implements ChatModel {
             return contextBridgedStream
                     .doOnNext(chunk -> {
                         try {
-                            if (firstChunk.compareAndSet(true, false)) {
-                                span.setAttribute(LangfuseAttributes.OBSERVATION_COMPLETION_START_TIME,
-                                        java.time.Instant.now().toString());
-                            }
-                            if (accumulated != null) {
-                                Generation result = chunk.getResult();
-                                if (result != null && result.getOutput() != null) {
-                                    accumulated.append(result.getOutput().getText());
+                            if (!span.isRecording()) return;
+                            if (awaitingText.get() || accumulated != null) {
+                                String text = responseText(chunk);
+                                // Metadata, tool-only and empty chunks can arrive before the first text.
+                                if (text != null && !text.isEmpty() && awaitingText.compareAndSet(true, false)) {
+                                    span.setAttribute(LangfuseAttributes.OBSERVATION_COMPLETION_START_TIME,
+                                            java.time.Instant.now().toString());
                                 }
+                                if (accumulated != null) accumulated.append(text);
                             }
                         } catch (Throwable failure) {
                             InstrumentationFailureSupport.rethrowIfFatal(failure);
@@ -192,6 +199,7 @@ public class TracingSpringAiChatModel implements ChatModel {
                         boolean cancelled = signalType == CANCEL && !streamCompleted.get();
                         try {
                             StreamFailure failure = streamFailure.getAndSet(null);
+                            if (!span.isRecording()) return;
                             if (failure != null) {
                                 InstrumentationFailureSupport.recordExceptionQuietly(
                                         langfuseOtel, span, failure.cause);
@@ -285,7 +293,7 @@ public class TracingSpringAiChatModel implements ChatModel {
     }
 
     private void setResponseAttributes(LangfuseGeneration gen, ChatResponse response) {
-        if (gen == null || response == null) return;
+        if (gen == null || response == null || !gen.getSpan().isRecording()) return;
 
         ChatResponseMetadata metadata = response.getMetadata();
         if (metadata != null) {
@@ -293,16 +301,23 @@ public class TracingSpringAiChatModel implements ChatModel {
 
             Usage usage = metadata.getUsage();
             if (usage != null && !(usage instanceof EmptyUsage)) {
-                if (usage.getPromptTokens() != null) gen.inputTokens(usage.getPromptTokens());
-                if (usage.getCompletionTokens() != null) gen.outputTokens(usage.getCompletionTokens());
-                if (usage.getTotalTokens() != null) gen.totalTokens(usage.getTotalTokens());
+                ModelUsageDetails.recordCounts(gen.getSpan(), usage.getPromptTokens(),
+                        usage.getCompletionTokens(), usage.getTotalTokens());
             }
         }
 
-        if (response.getResult() != null && response.getResult().getOutput() != null) {
-            String text = response.getResult().getOutput().getText();
+        if (langfuseOtel.getContentCapturePolicy().isOutputCaptureEnabled()) {
+            String text = responseText(response);
             if (text != null) langfuseOtel.recordOutput(gen, text);
         }
+    }
+
+    private static String responseText(ChatResponse response) {
+        // Spring AI 1.x getResult() can return null on a metadata-only response.
+        return Optional.ofNullable(response.getResult())
+                .map(Generation::getOutput)
+                .map(AssistantMessage::getText)
+                .orElse(null);
     }
 
     private void setRequestAttributesOnSpan(Span span, Prompt prompt,

@@ -7,6 +7,10 @@ on:
         description: Commit or ref to audit
         required: false
         type: string
+    outputs:
+      approval_window:
+        description: Clean inventory or the exclusive UTC expiry of the reviewed findings
+        value: ${{ jobs.quality.outputs.approval_window }}
   workflow_dispatch:
   schedule:
     - cron: '17 2 * * 1'
@@ -22,6 +26,8 @@ jobs:
   quality:
     name: static analysis, licenses, SBOM, vulnerabilities
     runs-on: ubuntu-latest
+    outputs:
+      approval_window: ${{ steps.policy.outputs.approval_window }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,7 +53,7 @@ jobs:
           -DskipTests
           -Djacoco.skip=true
           -Dmaven.javadoc.skip=true
-          clean verify
+          clean install
 
       - name: Validate quality evidence
         shell: bash
@@ -58,6 +64,8 @@ jobs:
           test -s target/generated-sources/license/THIRD-PARTY.txt
           test -s langfuse-otel-core/target/spotbugsXml.xml
           test -s langfuse-otel-spring-boot-starter/target/spotbugsXml.xml
+          test -s langfuse-otel-spring-autoconfigure/target/spotbugsXml.xml
+          test -s langfuse-otel-spring-boot4-starter/target/spotbugsXml.xml
 
           jq -e '
             .bomFormat == "CycloneDX"
@@ -67,11 +75,24 @@ jobs:
             and ((.dependencies // []) | length > 0)
           ' target/bom.json > /dev/null
 
+      - name: Build isolated consumer dependency trees and runtime SBOMs
+        run: python3 -B .github/scripts/runtime_sboms.py
+
+      - name: Require unfiltered scans
+        run: |
+          for config in .trivyignore .trivyignore.yaml .trivyignore.yml trivy.yaml trivy.yml; do
+            if [[ -e "$config" || -L "$config" ]]; then
+              echo "::error::Unexpected Trivy configuration $config. Release scans must be unfiltered."
+              exit 1
+            fi
+          done
+
       - name: Audit all dependency vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: sbom
           scan-ref: target/bom.json
+          cache-dir: ${{ github.workspace }}/.cache/trivy
           scanners: vuln
           format: json
           output: target/trivy-vulnerabilities.json
@@ -82,23 +103,27 @@ jobs:
           timeout: 10m
           version: v0.72.0
 
-      - name: Reject high and critical dependency vulnerabilities
+      - name: Scan all consumer SBOMs with the same Trivy database
+        env:
+          TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
         run: |
-          # Fail closed if the scanner did not produce a vulnerability result array.
-          jq -e '.Results | type == "array"' target/trivy-vulnerabilities.json > /dev/null
-          jq -r '
-            .Results[]?.Vulnerabilities[]?
-            | select(.Severity == "HIGH" or .Severity == "CRITICAL")
-            | [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "no fix listed")]
-            | @tsv
-          ' target/trivy-vulnerabilities.json
-          jq -e '
-            [
-              .Results[]?.Vulnerabilities[]?
-              | select(.Severity == "HIGH" or .Severity == "CRITICAL")
-            ]
-            | length == 0
-          ' target/trivy-vulnerabilities.json > /dev/null
+          set -euo pipefail
+          cp "$TRIVY_CACHE_DIR/db/metadata.json" target/trivy-db.json
+          for dir in target/runtime-sbom/*; do
+            trivy sbom --scanners vuln --list-all-pkgs --skip-db-update --skip-java-db-update \
+              --offline-scan --no-progress --disable-telemetry --timeout 10m \
+              --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --format json \
+              --output "$dir/trivy-vulnerabilities.json" "$dir/bom.json"
+          done
+
+      - name: Test the SBOM decision rules
+        run: python3 -B .github/scripts/test-sbom-gate.py
+
+      - name: Enforce runtime and compatibility policy
+        id: policy
+        env:
+          SBOM_COMPATIBILITY_APPROVAL: ${{ vars.SBOM_COMPATIBILITY_APPROVAL }}
+        run: python3 -B .github/scripts/sbom_gate.py
 
       - name: Save Maven release cache
         uses: ./.github/actions/maven-cache
@@ -115,7 +140,12 @@ jobs:
             target/bom.json
             target/generated-sources/license/THIRD-PARTY.txt
             target/trivy-vulnerabilities.json
+            target/trivy-db.json
+            target/runtime-sbom/
+            target/sbom-gate.json
             langfuse-otel-core/target/spotbugsXml.xml
             langfuse-otel-spring-boot-starter/target/spotbugsXml.xml
+            langfuse-otel-spring-autoconfigure/target/spotbugsXml.xml
+            langfuse-otel-spring-boot4-starter/target/spotbugsXml.xml
           if-no-files-found: warn
           retention-days: 14

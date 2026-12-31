@@ -1,0 +1,78 @@
+{
+  "properties": [
+    {
+      "name": "langfuse.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Enable Langfuse auto-configuration.",
+      "defaultValue": true
+    },
+    {
+      "name": "langfuse.otel-mode",
+      "type": "java.lang.String",
+      "description": "Use additional export when configured in auto mode. Other options are external, standalone and additional.",
+      "defaultValue": "auto"
+    },
+    {
+      "name": "langfuse.host",
+      "type": "java.lang.String",
+      "description": "Langfuse base URL, including any path prefix.",
+      "defaultValue": "https://cloud.langfuse.com"
+    },
+    {
+      "name": "langfuse.public-key",
+      "type": "java.lang.String",
+      "description": "Public key for Basic authentication."
+    },
+    {
+      "name": "langfuse.project-id",
+      "type": "java.lang.String",
+      "description": "Project ID for Bearer authentication. Mutually exclusive with public-key."
+    },
+    {
+      "name": "langfuse.secret-key",
+      "type": "java.lang.String",
+      "description": "Secret key for the chosen authentication mode."
+    },
+    {
+      "name": "langfuse.service-name",
+      "type": "java.lang.String",
+      "description": "Service name of the standalone SDK.",
+      "defaultValue": "langfuse-app"
+    },
+    {
+      "name": "langfuse.environment",
+      "type": "java.lang.String",
+      "description": "Environment of the standalone SDK."
+    },
+    {
+      "name": "langfuse.release",
+      "type": "java.lang.String",
+      "description": "Release of the standalone SDK."
+    },
+    {
+      "name": "langfuse.allow-insecure-http-for-development",
+      "type": "java.lang.Boolean",
+      "description": "Allow HTTP only for loopback development endpoints.",
+      "defaultValue": false
+    }
+  ],
+  "hints": [
+    {
+      "name": "langfuse.otel-mode",
+      "values": [
+        {
+          "value": "auto"
+        },
+        {
+          "value": "additional"
+        },
+        {
+          "value": "external"
+        },
+        {
+          "value": "standalone"
+        }
+      ]
+    }
+  ]
+}

@@ -19,7 +19,8 @@ import java.util.Objects;
  * {@link LangfuseTraceContext} and propagate it with {@link #storeIn(Context, LangfuseTraceContext)}. Reactive
  * integrations can store the same value under {@link #reactorContextKey()} without relying on thread affinity.
  * Legacy mutations can override immutable metadata only inside {@link #makeCurrent(LangfuseTraceContext)}, which
- * provides the restoration boundary; mutations inside an unmanaged immutable OTel scope are ignored.</p>
+ * provides the restoration boundary. An independent OTel callback cannot read or change that scope's
+ * thread-local values. To use the setters in the callback, open its own Langfuse scope.</p>
  */
 public final class LangfuseContext {
 
@@ -28,6 +29,7 @@ public final class LangfuseContext {
     private static final ContextKey<LangfuseTraceState> TRACE_STATE_CONTEXT_KEY =
             ContextKey.named("langfuse-trace-state");
     private static final Object REACTOR_CONTEXT_KEY = new Object();
+    private static final LangfuseTraceContext EMPTY_CONTEXT = LangfuseTraceContext.builder().build();
     private static final ThreadLocal<String> USER_ID = new ThreadLocal<>();
     private static final ThreadLocal<String> SESSION_ID = new ThreadLocal<>();
     private static final ThreadLocal<List<String>> TAGS = new ThreadLocal<>();
@@ -82,7 +84,10 @@ public final class LangfuseContext {
     public static LangfuseTraceContext from(Context context) {
         LangfuseTraceState traceState = traceStateFrom(context);
         if (traceState != null) return traceState.snapshot();
-        Object stored = storedValue(context);
+        return storedMetadata(storedValue(context));
+    }
+
+    private static LangfuseTraceContext storedMetadata(Object stored) {
         if (stored instanceof ManagedScope) return ((ManagedScope) stored).metadata;
         return stored instanceof LangfuseTraceContext
                 ? (LangfuseTraceContext) stored
@@ -91,6 +96,12 @@ public final class LangfuseContext {
 
     static Context storeTraceState(Context context, LangfuseTraceState traceState) {
         return context.with(TRACE_STATE_CONTEXT_KEY, traceState);
+    }
+
+    // Only the scope that installed the local overrides can contribute them to an implicit parent.
+    static LangfuseTraceContext implicitObservationSnapshot(Context parent) {
+        ManagedScope scope = MANAGED_SCOPE.get();
+        return scope != null && storedValue(parent) == scope ? current() : from(parent);
     }
 
     // Install before span creation so processors and wrappers resolve the same immutable snapshot.
@@ -177,10 +188,7 @@ public final class LangfuseContext {
      * @return the user identifier, or {@code null}
      */
     public static String getUserId() {
-        LangfuseTraceState traceState = traceStateFrom(Context.current());
-        if (traceState != null) return traceState.snapshot().getUserId();
-        if (hasLegacyOverride()) return USER_ID.get();
-        LangfuseTraceContext traceContext = from(Context.current());
+        LangfuseTraceContext traceContext = currentSnapshot();
         return traceContext != null ? traceContext.getUserId() : USER_ID.get();
     }
 
@@ -206,15 +214,12 @@ public final class LangfuseContext {
      * @return the session identifier, or {@code null}
      */
     public static String getSessionId() {
-        LangfuseTraceState traceState = traceStateFrom(Context.current());
-        if (traceState != null) return traceState.snapshot().getSessionId();
-        if (hasLegacyOverride()) return SESSION_ID.get();
-        LangfuseTraceContext traceContext = from(Context.current());
+        LangfuseTraceContext traceContext = currentSnapshot();
         return traceContext != null ? traceContext.getSessionId() : SESSION_ID.get();
     }
 
     /**
-     * Sets the legacy thread-local trace tags. This mutation is ignored while immutable metadata
+     * Snapshots the legacy thread-local trace tags. This mutation is ignored while immutable metadata
      * installed outside {@link #makeCurrent(LangfuseTraceContext)} is current.
      *
      * @param tags trace tags; must not be {@code null}
@@ -228,22 +233,17 @@ public final class LangfuseContext {
             return;
         }
         if (!legacyMutationAllowed()) return;
-        TAGS.set(Arrays.asList(tags));
+        TAGS.set(Collections.unmodifiableList(Arrays.asList(tags.clone())));
     }
 
     /**
-     * Returns the current trace tags.
+     * Returns the current trace tags as an unmodifiable list.
      *
      * @return trace tags, never {@code null}
      */
     public static List<String> getTags() {
-        LangfuseTraceState traceState = traceStateFrom(Context.current());
-        if (traceState != null) return traceState.snapshot().getTags();
-        if (hasLegacyOverride()) return getLocalTags();
-        LangfuseTraceContext traceContext = from(Context.current());
-        if (traceContext != null) return traceContext.getTags();
-        List<String> tags = TAGS.get();
-        return tags != null ? tags : Collections.emptyList();
+        LangfuseTraceContext traceContext = currentSnapshot();
+        return traceContext != null ? traceContext.getTags() : getLocalTags();
     }
 
     /**
@@ -268,10 +268,7 @@ public final class LangfuseContext {
      * @return the environment, or {@code null}
      */
     public static String getEnvironment() {
-        LangfuseTraceState traceState = traceStateFrom(Context.current());
-        if (traceState != null) return traceState.snapshot().getEnvironment();
-        if (hasLegacyOverride()) return ENVIRONMENT.get();
-        LangfuseTraceContext traceContext = from(Context.current());
+        LangfuseTraceContext traceContext = currentSnapshot();
         return traceContext != null ? traceContext.getEnvironment() : ENVIRONMENT.get();
     }
 
@@ -281,15 +278,22 @@ public final class LangfuseContext {
      * @return current request metadata
      */
     public static LangfuseTraceContext current() {
-        LangfuseTraceState traceState = traceStateFrom(Context.current());
-        if (traceState != null) return traceState.snapshot();
-        if (hasLegacyOverride()) return legacyCurrent();
-        LangfuseTraceContext traceContext = from(Context.current());
-        if (traceContext != null) return traceContext;
-        return legacyCurrent();
+        LangfuseTraceContext snapshot = currentSnapshot();
+        return snapshot != null ? snapshot : legacyCurrent();
     }
 
-    static LangfuseTraceContext legacyCurrent() {
+    // Return null only when this context may read the local setters. An independent
+    // callback with no metadata must see an empty snapshot until its scope closes.
+    private static LangfuseTraceContext currentSnapshot() {
+        Context context = Context.current();
+        LangfuseTraceState traceState = traceStateFrom(context);
+        if (traceState != null) return traceState.snapshot();
+        Object stored = storedValue(context);
+        if (ownsThreadLocals(stored)) return null;
+        return stored == null ? EMPTY_CONTEXT : storedMetadata(stored);
+    }
+
+    private static LangfuseTraceContext legacyCurrent() {
         ManagedScope scope = MANAGED_SCOPE.get();
         LangfuseTraceContext.Builder builder = scope == null
                 ? LangfuseTraceContext.builder()
@@ -319,9 +323,13 @@ public final class LangfuseContext {
         ENVIRONMENT.remove();
     }
 
-    static boolean hasLegacyOverride() {
-        ManagedScope scope = MANAGED_SCOPE.get();
-        return scope != null && storedValue(Context.current()) == scope;
+    static LangfuseTraceContext forSpan(Context parent) {
+        if (parent != Context.current()) return from(parent);
+        LangfuseTraceContext snapshot = currentSnapshot();
+        if (snapshot != null) return snapshot;
+        // An explicit root must not inherit unscoped legacy setters.
+        if (MANAGED_SCOPE.get() == null && !Span.fromContext(parent).getSpanContext().isValid()) return null;
+        return legacyCurrent();
     }
 
     /**
@@ -433,8 +441,13 @@ public final class LangfuseContext {
     private static boolean legacyMutationAllowed() {
         LangfuseTraceState traceState = traceStateFrom(Context.current());
         if (traceState != null) return traceState.isLegacyMutationAllowed();
-        Object stored = storedValue(Context.current());
-        return stored == null || stored == MANAGED_SCOPE.get();
+        return ownsThreadLocals(storedValue(Context.current()));
+    }
+
+    private static boolean ownsThreadLocals(Object stored) {
+        // Two nulls preserve standalone setters. Otherwise only the installing scope
+        // and its OTel descendants may access these values.
+        return stored == MANAGED_SCOPE.get();
     }
 
     private static Object storedValue(Context context) {

@@ -94,6 +94,79 @@ class LangfuseObservationTest {
         }
     }
 
+    @Test void implicitObservationHonorsManagedClearAtStart() {
+        LangfuseTraceContext request = LangfuseTraceContext.builder()
+                .userId("original").sessionId("session").tags("tag").environment("prod")
+                .traceName("workflow").metadata("source", "api").version("v1").release("r1").build();
+        try (Scope ignored = LangfuseContext.makeCurrent(request)) {
+            LangfuseObservation.Builder builder = lf.observation("step", ObservationType.GENERATION);
+            try (LangfuseObservation before = builder.start()) {
+                LangfuseContext.clear();
+                try (LangfuseObservation after = builder.start()) {
+                    LangfuseTraceContext snapshot = LangfuseContext.from(after.context());
+                    assertNull(snapshot.getUserId());
+                    assertNull(snapshot.getSessionId());
+                    assertTrue(snapshot.getTags().isEmpty());
+                    assertNull(snapshot.getEnvironment());
+                    LangfuseContext.setUserId("next");
+                }
+                SpanData cleared = last();
+                assertNull(attr(cleared, TRACE_USER_ID));
+                assertNull(attr(cleared, TRACE_SESSION_ID));
+                assertNull(cleared.getAttributes().get(AttributeKey.stringArrayKey(TRACE_TAGS)));
+                assertNull(attr(cleared, ENVIRONMENT));
+                assertEquals("workflow", attr(cleared, TRACE_NAME));
+                assertEquals("api", attr(cleared, TRACE_METADATA + ".source"));
+                assertEquals("v1", attr(cleared, VERSION));
+                assertEquals("r1", attr(cleared, RELEASE));
+                assertEquals("original", LangfuseContext.from(before.context()).getUserId());
+            }
+            assertEquals("original", attr(last(), TRACE_USER_ID));
+            builder.start().end();
+            assertEquals("next", attr(last(), TRACE_USER_ID));
+            assertNull(attr(last(), TRACE_SESSION_ID));
+        }
+    }
+
+    @Test void managedOverridesApplyOnlyToImplicitParents() {
+        LangfuseTraceContext request = LangfuseTraceContext.builder().userId("captured").build();
+        try (Scope ignored = LangfuseContext.makeCurrent(request)) {
+            Context captured = Context.current();
+            LangfuseContext.setUserId("updated");
+            start().end();
+            assertEquals("updated", attr(last(), TRACE_USER_ID));
+
+            LangfuseContext.clear();
+            lf.observation("explicit", ObservationType.SPAN).parent(captured).start().end();
+            assertEquals("captured", attr(last(), TRACE_USER_ID));
+            lf.observation("replacement", ObservationType.SPAN)
+                    .traceContext(LangfuseTraceContext.builder().userId("explicit").build()).start().end();
+            assertEquals("explicit", attr(last(), TRACE_USER_ID));
+            assertNull(LangfuseContext.getUserId());
+        }
+    }
+
+    @Test void implicitParentKeepsSpanLinkWithoutBorrowingStandaloneSetters() {
+        Span parent = lf.getTracer().spanBuilder("parent").setNoParent().startSpan();
+        try (Scope ignored = parent.makeCurrent()) {
+            LangfuseContext.setUserId("worker");
+            start().end();
+            assertNull(attr(last(), TRACE_USER_ID));
+            assertEquals(parent.getSpanContext().getTraceId(), last().getTraceId());
+            assertEquals(parent.getSpanContext().getSpanId(), last().getParentSpanId());
+        } finally {
+            parent.end();
+        }
+    }
+
+    @Test void activeTraceStillTakesPrecedenceOverNestedManagedMetadata() {
+        try (LangfuseTrace trace = lf.trace("owner").userId("active");
+             Scope ignored = LangfuseContext.makeCurrent(LangfuseTraceContext.builder().userId("nested").build())) {
+            start().end();
+            assertEquals("active", attr(last(), TRACE_USER_ID));
+        }
+    }
+
     @Test void explicitParentAndEmptySnapshotDoNotMergeWorkerLegacyValues() {
         LangfuseContext.setUserId("unrelated");
         Context parent = LangfuseContext.storeIn(Context.root(), LangfuseTraceContext.builder().userId("parent").build());

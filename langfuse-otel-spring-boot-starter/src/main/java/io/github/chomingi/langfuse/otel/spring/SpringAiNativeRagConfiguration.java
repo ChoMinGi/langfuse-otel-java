@@ -1,7 +1,6 @@
 package io.github.chomingi.langfuse.otel.spring;
 
 import io.github.chomingi.langfuse.otel.LangfuseAttributes;
-import io.github.chomingi.langfuse.otel.LangfuseContext;
 import io.github.chomingi.langfuse.otel.LangfuseOtel;
 import io.micrometer.observation.Observation;
 import io.micrometer.tracing.Tracer;
@@ -9,7 +8,6 @@ import io.micrometer.tracing.handler.DefaultTracingObservationHandler;
 import io.micrometer.tracing.handler.TracingObservationHandler;
 import io.micrometer.tracing.otel.bridge.OtelSpan;
 import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.context.Context;
 import org.springframework.ai.chat.client.advisor.observation.AdvisorObservationContext;
 import org.springframework.ai.chat.client.observation.ChatClientObservationContext;
 import org.springframework.ai.document.Document;
@@ -107,7 +105,7 @@ final class SpringAiNativeRagConfiguration {
             super.onStart(context);
             if (context instanceof VectorStoreObservationContext store && isQuery(store)) {
                 Span span = span(context);
-                LangfuseContext.applyFrom(span, Context.current());
+                SpringAiNativeMetadata.apply(this, context, span);
                 span.setAttribute(LangfuseAttributes.OBSERVATION_TYPE, "retriever");
             }
         }
@@ -120,9 +118,10 @@ final class SpringAiNativeRagConfiguration {
                 context.removeLowCardinalityKeyValues(RAW_KEYS);
                 if (context instanceof VectorStoreObservationContext store && isQuery(store)) {
                     var span = span(context);
-                    var request = store.getQueryRequest();
-                    if (request != null) {
-                        langfuse.recordInput(span, request.getQuery());
+                    if (!span.isRecording()) return;
+                    if (langfuse.getContentCapturePolicy().isInputCaptureEnabled()) {
+                        var request = store.getQueryRequest();
+                        if (request != null) langfuse.recordInput(span, request.getQuery());
                     }
                     var results = store.getQueryResponse();
                     if (context.getError() == null && results != null) {

@@ -60,7 +60,7 @@ class SpringAiNativeObservationHandlerTest {
                 List<SpanData> spans = exporter.getFinishedSpanItems();
                 assertThat(spans).hasSize(3);
                 assertThat(spans).extracting(span -> span.getAttributes().get(
-                        AttributeKey.stringKey("langfuse.observation.type"))).containsExactly("tool", "generation", "generation");
+                        AttributeKey.stringKey("langfuse.observation.type"))).containsExactly("tool", "embedding", "generation");
                 for (SpanData span : spans) {
                     assertThat(span.getAttributes().get(AttributeKey.stringKey("langfuse.observation.input")))
                             .isEqualTo(capture ? "mask" : null);

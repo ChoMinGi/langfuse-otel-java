@@ -1,0 +1,63 @@
+case	observation
+matrix-17-spring1009	DUAL_PROBE boot=3.5.16 apm=true split=true follow=true calls=1 lf=2 host=4 lfBatches=2 hostBatches=2
+matrix-17-spring1009	SAMPLER boot=3.5.16 recorded=976 attempts=10000
+matrix-17-spring1009	DUAL_PROBE boot=3.5.16 apm=true split=false follow=true calls=1 lf=2 host=4 lfBatches=1 hostBatches=1
+matrix-17-spring1009	STANDALONE boot=3.5.16 hostRootRate=0 owned=2 generations=1 hostDescendants=2
+matrix-17-spring1009	REJECT boot=3.5.16 attempted=2 rejected=1 nextAccepted=1 apmBatches=2
+matrix-17-spring1009	DUAL_PROBE boot=3.5.16 apm=true split=true follow=false calls=1 lf=1 host=4 lfBatches=1 hostBatches=2
+matrix-17-spring1009	DUAL_PROBE boot=3.5.16 apm=false split=false follow=true calls=1 lf=2 host=0 lfBatches=1 hostBatches=0
+matrix-17-3-consumer	DUAL_PROBE boot=3.5.16 apm=true split=true follow=true calls=1 lf=2 host=4 lfBatches=2 hostBatches=2
+matrix-17-3-consumer	SAMPLER boot=3.5.16 recorded=976 attempts=10000
+matrix-17-3-consumer	DUAL_PROBE boot=3.5.16 apm=true split=false follow=true calls=1 lf=2 host=4 lfBatches=1 hostBatches=1
+matrix-17-3-consumer	STANDALONE boot=3.5.16 hostRootRate=0 owned=2 generations=1 hostDescendants=2
+matrix-17-3-consumer	REJECT boot=3.5.16 attempted=2 rejected=1 nextAccepted=1 apmBatches=2
+matrix-17-3-consumer	DUAL_PROBE boot=3.5.16 apm=true split=true follow=false calls=1 lf=1 host=4 lfBatches=1 hostBatches=2
+matrix-17-3-consumer	DUAL_PROBE boot=3.5.16 apm=false split=false follow=true calls=1 lf=2 host=0 lfBatches=1 hostBatches=0
+matrix-17-3-lc-consumer	LANGCHAIN_HOST boot=3.5.16 listener=automatic generations=1 input=4 output=5
+matrix-17-3-lc-consumer	LANGCHAIN_HOST boot=3.5.16 listener=existing generations=1 input=4 output=5
+matrix-17-3-lc-vendor	LC_VENDOR boot=3.5.16 listener=automatic providerCalls=1 generations=1 input=4 output=5
+matrix-17-3-mixed	MIXED boot=3.5.16 calls=2 sdk=1 traces=1 root=1 generations=2 input=15 output=12
+matrix-17-3-control	CONTROL noStarter=true collision=openAiChatModel
+matrix-17-4-consumer	DUAL_PROBE boot=4.2.1 apm=true split=true follow=true calls=1 lf=2 host=4 lfBatches=2 hostBatches=2
+matrix-17-4-consumer	SAMPLER boot=4.2.1 recorded=976 attempts=10000
+matrix-17-4-consumer	DUAL_PROBE boot=4.2.1 apm=true split=false follow=true calls=1 lf=2 host=4 lfBatches=1 hostBatches=1
+matrix-17-4-consumer	STANDALONE boot=4.2.1 hostRootRate=0 owned=2 generations=1 hostDescendants=0
+matrix-17-4-consumer	REJECT boot=4.2.1 attempted=2 rejected=1 nextAccepted=1 apmBatches=2
+matrix-17-4-consumer	DUAL_PROBE boot=4.2.1 apm=true split=true follow=false calls=1 lf=1 host=4 lfBatches=1 hostBatches=2
+matrix-17-4-consumer	DUAL_PROBE boot=4.2.1 apm=false split=false follow=true calls=1 lf=2 host=0 lfBatches=1 hostBatches=0
+matrix-17-4-lc-consumer	LANGCHAIN_HOST boot=4.2.1 listener=automatic generations=1 input=4 output=5
+matrix-17-4-lc-consumer	LANGCHAIN_HOST boot=4.2.1 listener=existing generations=1 input=4 output=5
+matrix-17-4-lc-vendor	LC_VENDOR boot=4.2.1 listener=automatic providerCalls=1 generations=1 input=4 output=5
+matrix-17-4-mixed	MIXED boot=4.2.1 calls=2 sdk=1 traces=1 root=1 generations=2 input=15 output=12
+matrix-17-4-control	CONTROL noStarter=true collision=openAiChatModel
+matrix-21-spring1009	DUAL_PROBE boot=3.5.16 apm=true split=true follow=true calls=1 lf=2 host=4 lfBatches=2 hostBatches=2
+matrix-21-spring1009	SAMPLER boot=3.5.16 recorded=976 attempts=10000
+matrix-21-spring1009	DUAL_PROBE boot=3.5.16 apm=true split=false follow=true calls=1 lf=2 host=4 lfBatches=1 hostBatches=1
+matrix-21-spring1009	STANDALONE boot=3.5.16 hostRootRate=0 owned=2 generations=1 hostDescendants=2
+matrix-21-spring1009	REJECT boot=3.5.16 attempted=2 rejected=1 nextAccepted=1 apmBatches=2
+matrix-21-spring1009	DUAL_PROBE boot=3.5.16 apm=true split=true follow=false calls=1 lf=1 host=4 lfBatches=1 hostBatches=2
+matrix-21-spring1009	DUAL_PROBE boot=3.5.16 apm=false split=false follow=true calls=1 lf=2 host=0 lfBatches=1 hostBatches=0
+matrix-21-3-consumer	DUAL_PROBE boot=3.5.16 apm=true split=true follow=true calls=1 lf=2 host=4 lfBatches=2 hostBatches=2
+matrix-21-3-consumer	SAMPLER boot=3.5.16 recorded=976 attempts=10000
+matrix-21-3-consumer	DUAL_PROBE boot=3.5.16 apm=true split=false follow=true calls=1 lf=2 host=4 lfBatches=1 hostBatches=1
+matrix-21-3-consumer	STANDALONE boot=3.5.16 hostRootRate=0 owned=2 generations=1 hostDescendants=2
+matrix-21-3-consumer	REJECT boot=3.5.16 attempted=2 rejected=1 nextAccepted=1 apmBatches=2
+matrix-21-3-consumer	DUAL_PROBE boot=3.5.16 apm=true split=true follow=false calls=1 lf=1 host=4 lfBatches=1 hostBatches=2
+matrix-21-3-consumer	DUAL_PROBE boot=3.5.16 apm=false split=false follow=true calls=1 lf=2 host=0 lfBatches=1 hostBatches=0
+matrix-21-3-lc-consumer	LANGCHAIN_HOST boot=3.5.16 listener=automatic generations=1 input=4 output=5
+matrix-21-3-lc-consumer	LANGCHAIN_HOST boot=3.5.16 listener=existing generations=1 input=4 output=5
+matrix-21-3-lc-vendor	LC_VENDOR boot=3.5.16 listener=automatic providerCalls=1 generations=1 input=4 output=5
+matrix-21-3-mixed	MIXED boot=3.5.16 calls=2 sdk=1 traces=1 root=1 generations=2 input=15 output=12
+matrix-21-3-control	CONTROL noStarter=true collision=openAiChatModel
+matrix-21-4-consumer	DUAL_PROBE boot=4.2.1 apm=true split=true follow=true calls=1 lf=2 host=4 lfBatches=2 hostBatches=2
+matrix-21-4-consumer	SAMPLER boot=4.2.1 recorded=976 attempts=10000
+matrix-21-4-consumer	DUAL_PROBE boot=4.2.1 apm=true split=false follow=true calls=1 lf=2 host=4 lfBatches=1 hostBatches=1
+matrix-21-4-consumer	STANDALONE boot=4.2.1 hostRootRate=0 owned=2 generations=1 hostDescendants=0
+matrix-21-4-consumer	REJECT boot=4.2.1 attempted=2 rejected=1 nextAccepted=1 apmBatches=2
+matrix-21-4-consumer	DUAL_PROBE boot=4.2.1 apm=true split=true follow=false calls=1 lf=1 host=4 lfBatches=1 hostBatches=2
+matrix-21-4-consumer	DUAL_PROBE boot=4.2.1 apm=false split=false follow=true calls=1 lf=2 host=0 lfBatches=1 hostBatches=0
+matrix-21-4-lc-consumer	LANGCHAIN_HOST boot=4.2.1 listener=automatic generations=1 input=4 output=5
+matrix-21-4-lc-consumer	LANGCHAIN_HOST boot=4.2.1 listener=existing generations=1 input=4 output=5
+matrix-21-4-lc-vendor	LC_VENDOR boot=4.2.1 listener=automatic providerCalls=1 generations=1 input=4 output=5
+matrix-21-4-mixed	MIXED boot=4.2.1 calls=2 sdk=1 traces=1 root=1 generations=2 input=15 output=12
+matrix-21-4-control	CONTROL noStarter=true collision=openAiChatModel

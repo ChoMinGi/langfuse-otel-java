@@ -2,14 +2,12 @@ package io.github.chomingi.langfuse.otel.spring;
 
 import io.github.chomingi.langfuse.otel.ContentCaptureType;
 import io.github.chomingi.langfuse.otel.LangfuseAttributes;
-import io.github.chomingi.langfuse.otel.LangfuseContext;
 import io.github.chomingi.langfuse.otel.LangfuseOtel;
 import io.micrometer.observation.Observation;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.handler.DefaultTracingObservationHandler;
 import io.micrometer.tracing.otel.bridge.OtelSpan;
 import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.context.Context;
 import org.springframework.ai.chat.observation.ChatModelObservationContext;
 import org.springframework.ai.chat.messages.AssistantMessage.ToolCall;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -40,9 +38,16 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
 
     private final LangfuseOtel langfuse;
     private final boolean structuredContent;
+    private final boolean validateUsage;
 
     SpringAiNativeObservationHandler(Tracer tracer, LangfuseOtel langfuse, boolean structuredContent) {
+        this(tracer, langfuse, structuredContent, false);
+    }
+
+    SpringAiNativeObservationHandler(Tracer tracer, LangfuseOtel langfuse, boolean structuredContent,
+                                     boolean validateUsage) {
         super(tracer);
+        this.validateUsage = validateUsage;
         this.langfuse = langfuse;
         this.structuredContent = structuredContent;
     }
@@ -57,9 +62,15 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
     public void onStart(Observation.Context context) {
         super.onStart(context);
         Span span = span(context);
-        LangfuseContext.applyFrom(span, Context.current());
-        span.setAttribute(LangfuseAttributes.OBSERVATION_TYPE,
-                context instanceof ToolCallingObservationContext ? "tool" : "generation");
+        SpringAiNativeMetadata.apply(this, context, span);
+        if (validateUsage && span.isRecording() && context instanceof ChatModelObservationContext chat
+                && "openai".equalsIgnoreCase(chat.getOperationMetadata().provider())) {
+            context.put(SpringAiUsageValidation.class, new SpringAiUsageValidation());
+        }
+        String type = "generation";
+        if (context instanceof ToolCallingObservationContext) type = "tool";
+        if (context instanceof EmbeddingModelObservationContext) type = "embedding";
+        span.setAttribute(LangfuseAttributes.OBSERVATION_TYPE, type);
         if (context instanceof ToolCallingObservationContext tool) {
             try {
                 String name = tool.getToolDefinition().name();
@@ -84,8 +95,13 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
             context.removeHighCardinalityKeyValues(RAW_CONTENT_KEYS);
             context.removeLowCardinalityKeyValues(RAW_CONTENT_KEYS);
             Span span = span(context);
+            if (!span.isRecording()) return;
             if (context instanceof ChatModelObservationContext chat) {
                 var response = chat.getResponse();
+                var metadata = response == null ? null : response.getMetadata();
+                SpringAiUsageValidation validation = context.get(SpringAiUsageValidation.class);
+                boolean handled = validation != null && validation.finish(context, span,
+                        metadata == null ? null : metadata.getUsage());
                 try {
                     recordToolLinks(span, chat);
                 } catch (RuntimeException ignored) {
@@ -98,7 +114,6 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
                         span.setAttribute(AttributeKey.stringArrayKey("gen_ai.response.finish_reasons"), reasons);
                     }
                 }
-                var metadata = response == null ? null : response.getMetadata();
                 if (metadata != null) {
                     String model = metadata.getModel();
                     if (model != null && !model.isBlank()) {
@@ -106,7 +121,7 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
                     }
                     boolean isolatedUsage = chat.getRequest().getOptions() instanceof ToolCallingChatOptions options
                             && Boolean.FALSE.equals(options.getInternalToolExecutionEnabled());
-                    recordUsage(span, chat, metadata.getUsage(), isolatedUsage);
+                    if (!handled) recordUsage(span, chat, metadata.getUsage(), isolatedUsage);
                 }
                 if (langfuse.getContentCapturePolicy().isInputCaptureEnabled()) {
                     if (structuredContent) {
@@ -138,8 +153,10 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
                 if (id != null) {
                     span.setAttribute("gen_ai.tool.call.id", id);
                 }
-                langfuse.recordInput(span, tool.getToolCallArguments());
-                if (context.getError() == null) {
+                if (langfuse.getContentCapturePolicy().isInputCaptureEnabled()) {
+                    langfuse.recordInput(span, tool.getToolCallArguments());
+                }
+                if (context.getError() == null && langfuse.getContentCapturePolicy().isOutputCaptureEnabled()) {
                     langfuse.recordOutput(span, tool.getToolCallResult());
                 }
             } else if (context instanceof EmbeddingModelObservationContext embedding) {
@@ -148,6 +165,8 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
                 var usage = metadata == null ? null : metadata.getUsage();
                 if (usage == null || usage instanceof EmptyUsage) {
                     omitUnavailableUsage(context);
+                } else {
+                    omitInvalidCounts(context, usage);
                 }
                 if (langfuse.getContentCapturePolicy().isInputCaptureEnabled()) {
                     langfuse.recordInput(span, embedding.getRequest().getInstructions());
@@ -199,6 +218,7 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
         var known = isolatedUsage ? SpringAiOpenAiUsage.tryEncode(usage) : null;
         String details;
         if (known == null) {
+            omitInvalidCounts(context, usage);
             details = ModelUsageDetails.encode(usage.getPromptTokens(), usage.getCompletionTokens(),
                     usage.getTotalTokens(), null, null);
         } else {
@@ -211,6 +231,12 @@ final class SpringAiNativeObservationHandler extends DefaultTracingObservationHa
         if (details != null) {
             span.setAttribute(LangfuseAttributes.OBSERVATION_USAGE_DETAILS, details);
         }
+    }
+
+    private static void omitInvalidCounts(Observation.Context context, Usage usage) {
+        omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_INPUT_TOKENS, ModelUsageDetails.count(usage.getPromptTokens()));
+        omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_OUTPUT_TOKENS, ModelUsageDetails.count(usage.getCompletionTokens()));
+        omitUnavailable(context, LangfuseAttributes.GEN_AI_USAGE_TOTAL_TOKENS, ModelUsageDetails.count(usage.getTotalTokens()));
     }
 
     private static void omitUnavailableUsage(Observation.Context context) {

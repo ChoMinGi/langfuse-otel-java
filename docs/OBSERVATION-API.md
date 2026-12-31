@@ -50,6 +50,12 @@ Metadata comes from the complete `.traceContext(...)` snapshot, then the parent 
 empty snapshot with SDK resource defaults. Fields are not merged with worker-thread legacy values.
 Set `traceName` on the snapshot if descendants should share one workflow name.
 
+With no explicit parent or snapshot, an observation started inside the owning
+`LangfuseContext.makeCurrent(...)` scope sees the latest managed values at `start()`.
+`LangfuseContext.clear()` removes the user ID, session ID, tags and environment for future
+observations. Trace name, custom metadata, version and release remain available. An explicit
+`.parent(context)` uses the metadata stored in that context, even if it is also current.
+
 The snapshot is frozen before SDK processors run. Later legacy trace setters cannot change it.
 Legacy child wrappers inherit the snapshot, but their fluent setters still write directly to their
 own spans. If third-party spans also need these fields, install a processor in your application's

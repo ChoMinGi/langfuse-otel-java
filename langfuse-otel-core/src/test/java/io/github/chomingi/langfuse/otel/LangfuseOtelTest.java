@@ -191,6 +191,6 @@ class LangfuseOtelTest {
     }
 
     private LangfuseOtel testLangfuse() {
-        return new LangfuseOtel(null, otel.getOpenTelemetry(), null, true);
+        return LangfuseOtel.externalBuilder(otel.getOpenTelemetry()).build();
     }
 }

@@ -2,8 +2,9 @@
 
 # langfuse-otel-java
 
-Java 애플리케이션에서 한 요청이 어떤 도구와 모델을 거쳤는지 Langfuse에서 확인할 수 있어요.
-OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토큰 사용량도 함께 기록해요.
+**Spring Boot 3와 4에서 기존 APM을 유지하면서 Langfuse로 AI 호출을 추적할 수 있어요.**
+APM에는 원래 스팬을 그대로 보내고 Langfuse에는 AI 호출과 연결에 필요한 부모 스팬을 같은 Trace ID로 보내요.
+Spring을 사용하지 않는 Java 애플리케이션은 Core만 추가해도 돼요.
 
 [English](README.md) &nbsp; [한국어 가이드](https://chomingi.github.io/langfuse-otel-java/ko.html) &nbsp; [첫 실행 예제](examples/first-trace/README.ko.md) &nbsp; [질문하기](https://github.com/ChoMinGi/langfuse-otel-java/discussions/categories/q-a) &nbsp; [첫 기여 찾기](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
 
@@ -11,20 +12,24 @@ OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토
 
 | 사용 환경 | 시작하는 방법 |
 | --- | --- |
-| Spring Boot에서 Spring AI나 LangChain4j 사용 | [스타터를 추가](README.md#spring-boot-dedicated-exporter-quick-start)하면 지원하는 모델 빈의 호출이 자동으로 기록돼요. |
-| 모델 API를 직접 호출하거나 비동기로 처리 | [Java 코어](docs/OBSERVATION-API.md)로 각 호출의 시작과 종료를 지정하고 부모 요청에 연결할 수 있어요. |
-| 이미 OpenTelemetry SDK를 사용 중인 서비스 | [외부 SDK 설정](docs/spring-boot.md#choose-the-opentelemetry-sdk)으로 기존 SDK를 재사용할 수 있어요. SDK나 Collector에서 Langfuse로 전송하도록 설정해 주세요. |
+| Spring Boot에서 기존 APM과 Langfuse를 함께 사용 | [Boot 버전에 맞는 스타터](README.md#spring-boot-with-an-existing-apm)를 추가하고 `additional` 모드를 선택하세요. |
+| Langfuse 전용 SDK로 독립 샘플링 | [`standalone` 모드](README.md#spring-boot-dedicated-exporter-quick-start)를 사용하세요. |
+| 모델 API를 직접 호출하거나 비동기로 처리 | [Java Core](docs/OBSERVATION-API.md)로 각 호출을 부모 요청에 연결할 수 있어요. |
+| 이미 Collector가 Langfuse로 전송하는 서비스 | [`external` 모드](README.md#existing-opentelemetry-sdk)로 중복 전송을 피하세요. |
 
-코어는 Java 11 이상, 스타터는 Java 17 이상에서 사용할 수 있어요.
-0.2.x는 운영 환경에서 사용해 볼 수 있는 프리뷰예요.
-스타터를 적용하기 전에 [지원 버전](README.md#compatibility)과 [제약 사항](README.md#production-preview-limitations)을 확인해 주세요.
+**0.3.0**에서 Core는 Java 11 이상, 두 스타터는 Java 17 이상을 지원해요.
+기존 Boot 3 앱이라면 [업그레이드 가이드](docs/MIGRATION-0.3.md)에서 호스트 의존성과 WebFlux 요청 ID 전달 방식을 확인하세요.
+Boot 4 스타터는 Spring AI 2와 LangChain4j의 네이티브 관측을 사용해요.
+[지원 버전](README.md#compatibility)과 [제약 사항](README.md#production-preview-limitations)도 확인해 주세요.
 
-**0.2.4**부터 Spring AI가 기록한 스팬을 Langfuse에서 그대로 사용할 수 있어요. 도구 호출과 RAG 검색을 추적하고 모델별 토큰 사용량도 확인할 수 있어요. [Maven Central](https://central.sonatype.com/artifact/io.github.chomingi/langfuse-otel-core/0.2.4)에서 설치할 수 있고, 자세한 내용은 [변경 이력](CHANGELOG.md#024)에 있어요.
+`additional`은 기존 APM의 샘플링 설정을 따라요. Langfuse로 보내는 데이터에서는 프롬프트와 응답 본문, 임의의 요청 속성을 제외해요.
+모델 이름은 `langfuse.allowed-models`에 등록한 경우에만 보내요. [설정 예시](docs/spring-boot.md#boot-3-and-4-in-030)에서 필요한 의존성과 수집 범위를 확인할 수 있어요.
 
 ## 처음이라면
 
 [첫 실행 예제](examples/first-trace/README.ko.md)는 Java 11 이상과 Langfuse 프로젝트 키로 실행할 수 있어요. 모델 API 키는 필요 없어요.
-예제에서는 고정된 질문과 답변을 보내고, 도구 호출과 답변 생성이 하나의 요청 아래에 연결됐는지 확인해요.
+이 예제와 [스레드 간 추적 예제](examples/cross-thread-trace/)는 Maven Central에 배포된 Core 0.2.4를 사용해요.
+첫 실행 예제에서는 고정된 질문과 답변을 보내고, 도구 호출과 답변 생성이 하나의 요청 아래에 연결됐는지 확인해요.
 
 ![Langfuse에서 java-first-trace 아래에 연결된 lookup-docs와 answer-question](docs/images/first-trace.png)
 
@@ -38,7 +43,7 @@ OpenTelemetry로 호출을 연결하고, 모델이 제공하는 경우에는 토
 설치가 잘 됐는지, 어디서 막혔는지만 [설치 피드백](https://github.com/ChoMinGi/langfuse-otel-java/issues/new?template=first_trace_feedback.yml)에 적어 주셔도 도움이 돼요.
 공개 글에는 키나 실제 고객 데이터, 비공개 프롬프트를 포함하지 말아 주세요.
 
-[로드맵](ROADMAP.md)에서 이미 반영된 변경, 다음 작업, 도움이 필요한 이슈을 확인할 수 있어요.
+[로드맵](ROADMAP.md)에서 이미 반영된 변경, 다음 작업, 도움이 필요한 이슈를 확인할 수 있어요.
 참여하기 전에 [행동강령](CODE_OF_CONDUCT.md)을 읽어 주세요.
 
 직접 고쳐 보고 싶다면 [처음 참여하기 좋은 이슈](https://github.com/ChoMinGi/langfuse-otel-java/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)와

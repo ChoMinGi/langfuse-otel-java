@@ -44,7 +44,9 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.actuate.autoconfigure.observation.ObservationAutoConfiguration;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -52,7 +54,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -77,6 +81,36 @@ class SpringAiNativeObservationTest {
 
     enum Scenario { SYNC, STREAM, FAIL, CANCEL, CONCURRENT, BLOCK_UNSAFE_CONFIG, NATIVE_DISABLED, NOOP_REGISTRY,
         RESUBSCRIBE, RETRY, TIMEOUT, TELEMETRY_FAILURE }
+
+    @Test
+    void validatesProviderUsageOnTheNativeStreamWithoutAddingSpans() throws Exception {
+        assertModelTrace("native-usage", 1, false, Scenario.STREAM, true);
+    }
+
+    @Test
+    void cancelledEmptyDeltasDoNotProduceUsageOrFirstText() throws Exception {
+        assertModelTrace("native-usage", 1, false, Scenario.CANCEL, false);
+    }
+
+    @Test
+    void concurrentStreamsKeepTheirOwnProviderCounts() throws Exception {
+        assertModelTrace("native-usage", 1, false, Scenario.CONCURRENT, true);
+    }
+
+    @Test
+    void retryAfterProviderErrorStartsANewUsageCheck() throws Exception {
+        assertModelTrace("native-usage", 2, false, Scenario.RETRY, false);
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ValidationModelConfiguration {
+        @Bean
+        ChatModel model(OpenAiApi api, ObservationRegistry registry) {
+            return OpenAiChatModel.builder().openAiApi(api).observationRegistry(registry)
+                    .defaultOptions(OpenAiChatOptions.builder().model("gpt-4o").streamUsage(true).build())
+                    .build();
+        }
+    }
 
     @Test
     void resubscribingFinishesOneSpanPerSubscription() throws Exception {
@@ -165,6 +199,8 @@ class SpringAiNativeObservationTest {
     private void assertModelTrace(String mode, int expectedChildren, boolean docker, Scenario scenario, boolean capture) throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicInteger calls = new AtomicInteger();
+        boolean validate = mode.equals("native-usage");
+        CountDownLatch cancelled = new CountDownLatch(1);
         server.createContext("/v1/chat/completions", exchange -> {
             int call = calls.incrementAndGet();
             String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -181,6 +217,17 @@ class SpringAiNativeObservationTest {
                 exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
                 exchange.sendResponseHeaders(200, 0);
                 try (var output = exchange.getResponseBody()) {
+                    if (validate && scenario == Scenario.CANCEL) {
+                        // The model buffers two chunks. Do not let a final usage event race take(1).
+                        output.write(SSE_CHUNK.replace("synthetic response", "").repeat(3).getBytes(StandardCharsets.UTF_8));
+                        output.flush();
+                        try {
+                            cancelled.await(10, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return;
+                    }
                     output.write(SSE_CHUNK.getBytes(StandardCharsets.UTF_8));
                     output.flush();
                     if (scenario == Scenario.CANCEL || scenario == Scenario.TIMEOUT) {
@@ -190,7 +237,14 @@ class SpringAiNativeObservationTest {
                             Thread.currentThread().interrupt();
                         }
                     }
-                    output.write(SSE_END.getBytes(StandardCharsets.UTF_8));
+                    String end = SSE_END;
+                    if (validate && scenario == Scenario.CONCURRENT) {
+                        String prompt = new ObjectMapper().readTree(request).path("messages").get(0).path("content").asText();
+                        int index = Integer.parseInt(prompt.substring(prompt.lastIndexOf(' ') + 1));
+                        end = end.replace("prompt_tokens\":5", "prompt_tokens\":" + (5 + index))
+                                .replace("total_tokens\":8", "total_tokens\":" + (8 + index));
+                    }
+                    output.write(end.getBytes(StandardCharsets.UTF_8));
                 }
                 return;
             }
@@ -267,14 +321,20 @@ class SpringAiNativeObservationTest {
                     .withPropertyValues("langfuse.otel-mode=external")
                     .withBean(OpenTelemetry.class, () -> otel, bean -> bean.setDestroyMethodName(""))
                     .withBean(ObservationRegistry.class, () -> registry)
-                    .withBean(Tracer.class, () -> micrometerTracer)
-                    .withBean(ChatModel.class, () -> OpenAiChatModel.builder()
-                            .openAiApi(OpenAiApi.builder()
-                                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
-                                    .apiKey("synthetic-test-key").build())
-                            .observationRegistry(registry)
-                            .defaultOptions(OpenAiChatOptions.builder().model("gpt-4o").streamUsage(true).build())
-                            .build());
+                    .withBean(Tracer.class, () -> micrometerTracer);
+            java.util.function.Supplier<OpenAiApi> api = () -> OpenAiApi.builder()
+                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
+                    .apiKey("synthetic-test-key").build();
+            if (validate) {
+                runner = runner.withPropertyValues("langfuse.spring-ai.usage-validation=true")
+                        .withBean(OpenAiApi.class, api)
+                        .withUserConfiguration(ValidationModelConfiguration.class);
+            } else {
+                runner = runner.withBean(ChatModel.class, () -> OpenAiChatModel.builder()
+                        .openAiApi(api.get()).observationRegistry(registry)
+                        .defaultOptions(OpenAiChatOptions.builder().model("gpt-4o").streamUsage(true).build())
+                        .build());
+            }
             if (!mode.equals("official")) {
                 runner = runner.withConfiguration(AutoConfigurations.of(
                         LangfuseOtelCoreAutoConfiguration.class, SpringAiAutoConfiguration.class));
@@ -326,6 +386,7 @@ class SpringAiNativeObservationTest {
                                                 Scenario.STREAM, exporter))).toList();
                                 for (int i = 0; i < futures.size(); i++) {
                                     SpanData child = futures.get(i).get(10, TimeUnit.SECONDS);
+                                    if (validate) assertStreamUsage(child, 8L + i);
                                     assertThat(child.getAttributes().get(AttributeKey.stringKey("user.id")))
                                             .isEqualTo("fixture-user-" + i);
                                     assertThat(child.getAttributes().get(AttributeKey.stringKey("session.id")))
@@ -360,6 +421,12 @@ class SpringAiNativeObservationTest {
                                 assertThat(children.stream().filter(span -> span.getStatus().getStatusCode()
                                         == StatusCode.ERROR).count()).isEqualTo(scenario == Scenario.RETRY ? 1 : 0);
                                 children.forEach(SpringAiNativeObservationTest::assertNoRawContent);
+                                if (validate) {
+                                    for (SpanData attempt : children) {
+                                        assertStreamUsage(attempt,
+                                                attempt.getStatus().getStatusCode() == StatusCode.ERROR ? null : 8L);
+                                    }
+                                }
                                 return;
                             }
                             SpanData child = traceRequest(registry, modelBean, "synthetic input", scenario, exporter);
@@ -367,6 +434,16 @@ class SpringAiNativeObservationTest {
                             assertThat(child.getAttributes().get(AttributeKey.stringKey("langfuse.observation.type")))
                                     .isEqualTo("generation");
                             assertNoRawContent(child);
+                            if (validate) {
+                                assertStreamUsage(child, scenario == Scenario.CANCEL ? null : 8L);
+                                if (scenario == Scenario.CANCEL) {
+                                    assertThat(child.getAttributes().get(AttributeKey.stringKey(
+                                            "langfuse.observation.status_message")))
+                                            .as("validation reason %s", child.getAttributes().get(
+                                                    AttributeKey.stringKey("spring_ai.langfuse.usage.reason")))
+                                            .isEqualTo("cancelled");
+                                }
+                            }
                             if (scenario == Scenario.FAIL) {
                                 assertThat(child.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
                                 assertThat(child.getEvents().toString()).doesNotContain("synthetic provider secret",
@@ -438,9 +515,26 @@ class SpringAiNativeObservationTest {
                 assertThat(exporter.getFinishedSpanItems()).anyMatch(s -> s.getName().equals("sdk-still-open"));
             }
         } finally {
+            cancelled.countDown();
             server.stop(0);
         }
     }
+
+    private static void assertStreamUsage(SpanData span, Long expectedTotal) {
+        var attributes = span.getAttributes();
+        assertThat(attributes.get(AttributeKey.longKey("spring_ai.langfuse.provider.attempts"))).isEqualTo(1L);
+        assertThat(attributes.get(AttributeKey.stringKey("spring_ai.langfuse.usage.validation")))
+                .isEqualTo(expectedTotal == null ? "unverified" : "matched");
+        assertThat(attributes.get(AttributeKey.longKey("spring_ai.langfuse.usage.provider_total_tokens")))
+                .isEqualTo(expectedTotal);
+        String first = attributes.get(AttributeKey.stringKey("langfuse.observation.completion_start_time"));
+        if (expectedTotal == null) {
+            assertThat(first).isNull();
+        } else {
+            assertThat(Instant.parse(first)).isNotNull();
+        }
+    }
+
     private static void assertWirePayload(BlockingQueue<byte[]> payloads, SpanData child,
                                           Scenario scenario, boolean capture) throws Exception {
         // Force-flush completes the exporter, then drain all received batches irrespective of request count.

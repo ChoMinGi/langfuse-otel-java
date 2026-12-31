@@ -17,6 +17,9 @@ final class ModelSpanNameSupport {
             targetClass = ClassUtils.getUserClass(delegate);
         }
 
+        if (targetClass.isSynthetic() || java.lang.reflect.Proxy.isProxyClass(targetClass)) {
+            return operation;
+        }
         String typeName = targetClass.getSimpleName();
         for (String suffix : typeSuffixes) {
             if (typeName.endsWith(suffix)) {
@@ -24,6 +27,6 @@ final class ModelSpanNameSupport {
                 break;
             }
         }
-        return typeName.toLowerCase(Locale.ROOT) + "." + operation;
+        return typeName.isEmpty() ? operation : typeName.toLowerCase(Locale.ROOT) + "." + operation;
     }
 }

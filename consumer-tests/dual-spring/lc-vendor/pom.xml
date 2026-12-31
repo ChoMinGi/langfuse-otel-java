@@ -1,0 +1,12 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.example</groupId><artifactId>dual-consumer-parent</artifactId><version>1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>dual-lc-vendor</artifactId>
+  <dependencies>
+    <dependency><groupId>dev.langchain4j</groupId><artifactId>${lc.starter}</artifactId><version>${lc.version}</version></dependency>
+    <dependency><groupId>dev.langchain4j</groupId><artifactId>langchain4j-observation</artifactId><version>${lc.version}</version></dependency>
+    <dependency><groupId>io.github.chomingi</groupId><artifactId>${starter.artifact}</artifactId><version>${langfuse-otel.version}</version></dependency>
+  </dependencies>
+</project>

@@ -41,7 +41,7 @@ and only its owner freezes it. The carrier takes precedence over nested immutabl
 so one OTel trace does not split into competing trace records. Updates affect observations started
 after the setter returns; prior observations are not backfilled.
 
-## Explicit observation lifecycle (unreleased)
+## Explicit observation lifecycle
 
 `LangfuseOtel.observation(name, type)` creates an opt-in, Scope-independent observation. Its builder
 resolves the implicit parent at start, selects an explicit whole snapshot or the parent's snapshot,
@@ -76,6 +76,11 @@ External mode cannot retrofit that processor into a supplied SDK: library/starte
 apply the values directly, while raw application or third-party spans require application-owned
 propagation.
 
+In Spring Boot 3 and 4, `additional` attaches a filtered exporter to the Boot-managed
+SDK. The application retains control of sampling and shutdown. The filtered copy
+uses the original trace and span IDs. See the [export rules](spring-boot.md#boot-3-and-4-in-030)
+for the parent tracking window, metadata restrictions and delivery limits.
+
 A process should normally own one OpenTelemetry SDK. Making ownership explicit avoids duplicate
 exports, split traces, and shutting down infrastructure owned by the host application.
 
@@ -88,7 +93,7 @@ compile-time type safety for this feature.
 
 ## Type-preserving model instrumentation
 
-The starter installs programmatic Spring proxies around supported model beans. Model calls route
+In decorator mode the Boot 3 starter installs programmatic Spring proxies around supported model beans. Model calls route
 through tracing decorators, while provider extension methods continue to target the original
 model. A safely proxyable class keeps its concrete type and declared interfaces.
 

@@ -117,7 +117,7 @@
             <groupId>org.aspectj</groupId>
             <artifactId>aspectjweaver</artifactId>
             <!-- Preserve the Boot 3 starter's published runtime dependency. -->
-            <version>1.9.25.1</version>
+            <version>1.9.27</version>
         </dependency>
         <!-- Filters use spring-web APIs; the application owns its web framework and server. -->
         <dependency>

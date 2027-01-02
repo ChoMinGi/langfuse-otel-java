@@ -101,17 +101,24 @@ This consumer resolves the published shape of the Boot 3 starter without a paren
 It requires Core and AspectJ and fails on transitive Spring Boot or Spring Framework artifacts.
 The separate application smoke tests load the starter in real Boot applications.
 
-To validate a licensed Boot 3 BOM available through your own Maven settings, select its
-version at the command line for both the reactor and the BOM-based consumer. This example uses Boot 3.5.18.
+Version 0.3.1 compiles the shared Spring APIs against Boot 4.
+The Boot 3 starter keeps the Boot 3 Actuator health SPI. Its unit tests run with
+Boot 3 and Spring Framework 6 because Spring AI 1.x calls APIs removed in Spring 7.
+The packaged consumer matrix tests complete application BOMs on both Boot lines.
+
+To check a licensed Boot 3 platform available through your Maven settings, set the
+Boot 3 Actuator and Framework 6 test versions together. Use the Framework version
+managed by the selected Boot BOM. The following example assumes Boot 3.5.18 and
+Framework 6.2.20 are available.
 
 ```sh
-./mvnw -Dspring-boot3.version=3.5.18 -Pquality clean install
+./mvnw -Dspring-boot3.version=3.5.18 -Dspring-framework6.version=6.2.20 -Pquality clean install
 ./mvnw -Dspring-boot3.version=3.5.18 -f consumer-tests/dual-spring/consumer/pom.xml clean verify
 ```
 
-The dedicated property leaves the Boot 4 BOM unchanged. It does not change the Boot parent
-in the baseline sample applications. Inspect the resolved Boot and Framework versions
-and run the aggregate and application vulnerability scans separately.
+The first command leaves the Boot 4 compile BOM unchanged. The second selects the
+consumer's Boot 3 BOM. The baseline sample applications retain their own parents.
+Check the resolved Boot and Framework versions and scan the application separately.
 
 ## Other checks
 

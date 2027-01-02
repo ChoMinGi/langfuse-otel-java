@@ -10,7 +10,9 @@ does not select a model provider or install an MVC/WebFlux server.
 ## Boot 3 and 4 in 0.3.0
 
 On Java 17 or later, add one starter from `io.github.chomingi` at version
-`0.3.0` to the application. Keep the application's Boot BOM and model provider dependencies.
+`0.3.1` to the application. Keep the application's Boot BOM and model provider dependencies.
+The Boot 3 version below is a compatibility test baseline. For deployment, use a
+patched platform and [check the application](../consumer-tests/host-security/README.md).
 
 | Target | Artifact | Default behavior |
 | --- | --- | --- |
@@ -277,6 +279,31 @@ after an SSE event. The marker describes the signal seen by the model, regardles
 cause. A timeout emitted by the provider remains an error. Cancelled `@ObserveGeneration`
 completion stages also receive the marker. If a Spring AI chunk cannot be read, tracing
 omits the entire output while forwarding the responses and collecting available usage.
+
+#### Resubscribing to Spring AI streams
+
+In 0.3.1 the Boot 3 decorator keeps the request parent when completion, error
+or early cancellation triggers a resubscription to the same `ChatModel.stream(prompt)`
+publisher. The attempts have separate generation spans under the request. A
+subscription made while an invocation is active can still be nested. In 0.3.0,
+repeating after completion or cancellation can attach a generation to the prior attempt.
+
+A new `ChatClient` request creates another publisher. Capture the request's
+`io.opentelemetry.context.Context` while the request is current and pass it
+explicitly when building the stream. This pattern also works on 0.3.0.
+
+```java
+Context requestParent = Context.current();
+Flux<ChatResponse> responses = Flux.defer(() ->
+        chatClient.prompt().user(question).stream().chatResponse())
+    .contextWrite(ctx -> ctx.put(Context.class, requestParent));
+```
+
+For `ChatModel.stream(prompt)`, apply the same `contextWrite` to the model stream.
+For `ChatClient`, create the request inside `Flux.defer`. Spring AI 1.0.9 and 1.1.8
+can exhaust the advisor chain if a second subscription reuses the same response
+publisher. A fresh request can call the provider again. Keep the application's retry
+and cancellation policy in control and account for extra calls when measuring usage.
 
 ### LangChain4j
 

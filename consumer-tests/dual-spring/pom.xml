@@ -7,7 +7,7 @@
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <langfuse-otel.version>0.3.0</langfuse-otel.version>
+    <langfuse-otel.version>0.3.1</langfuse-otel.version>
     <spring-boot3.version>3.5.16</spring-boot3.version>
     <boot.version>${spring-boot3.version}</boot.version>
     <ai.version>1.1.8</ai.version>

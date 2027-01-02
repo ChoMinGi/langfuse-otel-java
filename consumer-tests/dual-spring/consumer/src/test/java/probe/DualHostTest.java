@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
@@ -147,6 +148,11 @@ class DualHostTest {
                 assertTrue(ctx.getBean(SdkTracerProvider.class).forceFlush().join(10, TimeUnit.SECONDS).isSuccess());
                 if (!docker) assertFalse(wire.langfuse.isEmpty(), "no Langfuse payload after forceFlush");
                 assertEquals(withApm, !wire.apm.isEmpty(), "unexpected APM delivery");
+                if (split && withApm) {
+                    // Consecutive flushes can share a completion. Observe the late root before closing the host exporter.
+                    assertTrue(wire.splitApmBatches.await(10, TimeUnit.SECONDS), "missing second APM batch");
+                    assertTrue(read(wire.apm, false).containsKey(rootId), "APM root missing before shutdown");
+                }
             }
 
             // Evaluate after closing the application too, to catch accidental re-sends at shutdown.
@@ -465,6 +471,7 @@ class DualHostTest {
         final List<String> unexpected = new CopyOnWriteArrayList<>();
         final List<String> provider = new CopyOnWriteArrayList<>();
         final List<Received> langfuse = new CopyOnWriteArrayList<>(), apm = new CopyOnWriteArrayList<>();
+        final CountDownLatch splitApmBatches = new CountDownLatch(2);
 
         Wire() throws IOException {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 8);
@@ -496,6 +503,7 @@ class DualHostTest {
                     (LF_PATH.equals(path) ? langfuse : apm).add(new Received(path,
                             h.getFirst("Authorization"), h.getFirst(VERSION_HEADER),
                             h.getFirst("X-Apm-Marker"), h.getFirst("Content-Type"), body));
+                    if ("/apm/v1/traces".equals(path)) splitApmBatches.countDown();
                     exchange.getResponseHeaders().add("Content-Type", "application/x-protobuf");
                     exchange.sendResponseHeaders(LF_PATH.equals(path) ? responseStatus : 200, -1);
                 } else {

@@ -1,12 +1,19 @@
-# Upgrading from 0.2.4 to 0.3.0
+# Upgrading to 0.3.x
 
 Version 0.3.0 combines the fixes planned for 0.2.5 with a separate Boot 4 starter
 and a way to send selected AI spans to Langfuse alongside an existing APM.
 You can upgrade Core or the Boot 3 starter independently of a Boot 4 migration.
 
+If you already use 0.3.0, keep the same starter and configuration. The 0.3.1
+patch changes the Spring dependencies used to compile the library. It leaves
+your application's Spring platform in place. [Scan the deployed runtime dependencies](../consumer-tests/host-security/README.md)
+and apply Spring updates separately. Use your own patched Spring Boot platform
+for dependency management. The library's parent POM preserves Boot 3 versions
+for compatibility and [can still select affected Spring versions](../SECURITY.md#boot-3-host-checks-for-031).
+
 ## Choose one entry point
 
-Use group `io.github.chomingi` and version `0.3.0`. The starters pull in
+Use group `io.github.chomingi` and version `0.3.1`. The starters pull in
 the shared autoconfiguration module automatically.
 
 | Application | Artifact | Upgrade action |

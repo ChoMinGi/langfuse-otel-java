@@ -6,7 +6,7 @@
     <parent>
         <groupId>io.github.chomingi</groupId>
         <artifactId>langfuse-otel-java</artifactId>
-        <version>0.3.0</version>
+        <version>0.3.1</version>
     </parent>
 
     <artifactId>langfuse-otel-spring-boot-starter</artifactId>
@@ -14,6 +14,8 @@
     <description>Spring Boot Starter for Langfuse OpenTelemetry integration</description>
 
     <properties>
+        <spring-boot.version>${spring-boot4.version}</spring-boot.version>
+        <spring-framework6.version>6.2.19</spring-framework6.version>
         <jacoco.minimum.line.coverage>0.785</jacoco.minimum.line.coverage>
         <jacoco.minimum.branch.coverage>0.640</jacoco.minimum.branch.coverage>
     </properties>
@@ -26,6 +28,51 @@
                 <version>3.13.0</version>
                 <configuration>
                     <release>17</release>
+                </configuration>
+            </plugin>
+            <!-- Spring AI 1.x calls Spring 6 APIs removed in 7. Run the Boot 3 tests
+                 on the application's Spring line, keeping the main compile path separate.
+                 The packaged-JAR consumer tests also load the host's complete BOM. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <classpathDependencyExcludes>
+                        <classpathDependencyExclude>org.springframework.boot:*:*:*:4.*</classpathDependencyExclude>
+                        <classpathDependencyExclude>org.springframework:*</classpathDependencyExclude>
+                    </classpathDependencyExcludes>
+                    <additionalClasspathDependencies>
+                        <additionalClasspathDependency>
+                            <groupId>org.springframework.boot</groupId>
+                            <artifactId>spring-boot-test-autoconfigure</artifactId>
+                            <version>${spring-boot3.version}</version>
+                            <exclusions>
+                                <exclusion><groupId>io.micrometer</groupId><artifactId>*</artifactId></exclusion>
+                            </exclusions>
+                        </additionalClasspathDependency>
+                        <additionalClasspathDependency>
+                            <groupId>org.springframework</groupId>
+                            <artifactId>spring-webflux</artifactId>
+                            <version>${spring-framework6.version}</version>
+                            <exclusions>
+                                <exclusion><groupId>io.micrometer</groupId><artifactId>*</artifactId></exclusion>
+                                <exclusion><groupId>io.projectreactor</groupId><artifactId>*</artifactId></exclusion>
+                            </exclusions>
+                        </additionalClasspathDependency>
+                        <additionalClasspathDependency>
+                            <groupId>org.springframework</groupId>
+                            <artifactId>spring-context-support</artifactId>
+                            <version>${spring-framework6.version}</version>
+                            <exclusions>
+                                <exclusion><groupId>io.micrometer</groupId><artifactId>*</artifactId></exclusion>
+                            </exclusions>
+                        </additionalClasspathDependency>
+                        <additionalClasspathDependency>
+                            <groupId>org.springframework</groupId>
+                            <artifactId>spring-messaging</artifactId>
+                            <version>${spring-framework6.version}</version>
+                        </additionalClasspathDependency>
+                    </additionalClasspathDependencies>
                 </configuration>
             </plugin>
         </plugins>
@@ -69,6 +116,8 @@
         <dependency>
             <groupId>org.aspectj</groupId>
             <artifactId>aspectjweaver</artifactId>
+            <!-- Preserve the Boot 3 starter's published runtime dependency. -->
+            <version>1.9.25.1</version>
         </dependency>
         <!-- Filters use spring-web APIs; the application owns its web framework and server. -->
         <dependency>
@@ -88,12 +137,9 @@
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
+            <!-- HealthIndicator is a public Boot 3 SPI. Its package changed in Boot 4. -->
             <artifactId>spring-boot-actuator</artifactId>
-            <optional>true</optional>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-actuator-autoconfigure</artifactId>
+            <version>${spring-boot3.version}</version>
             <optional>true</optional>
         </dependency>
         <dependency>
@@ -115,6 +161,13 @@
             <optional>true</optional>
         </dependency>
 
+        <!-- Exercise the application-provided Boot 3 actuator configuration in tests. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-actuator-autoconfigure</artifactId>
+            <version>${spring-boot3.version}</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

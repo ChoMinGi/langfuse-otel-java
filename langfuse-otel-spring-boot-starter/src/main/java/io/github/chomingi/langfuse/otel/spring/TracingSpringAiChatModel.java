@@ -96,8 +96,8 @@ public class TracingSpringAiChatModel implements ChatModel {
 
     @Override
     public Flux<ChatResponse> stream(Prompt prompt) {
-        // Each returned Flux has its own key. Each subscription has its own failure state.
-        ContextKey<AtomicReference<StreamFailure>> failureKey = ContextKey.named("langfuse-spring-ai-stream-failure");
+        // Each returned Flux has its own key. Each subscription has its own terminal state.
+        ContextKey<AtomicReference<StreamTerminal>> terminalKey = ContextKey.named("langfuse-spring-ai-stream-terminal");
         return Flux.deferContextual(reactorContext -> {
             Context parentContext;
             LangfuseTraceContext traceContext;
@@ -105,11 +105,10 @@ public class TracingSpringAiChatModel implements ChatModel {
             AtomicBoolean spanEnded;
             BoundedTextAccumulator accumulated;
             AtomicBoolean awaitingText;
-            AtomicBoolean streamCompleted;
-            AtomicReference<StreamFailure> streamFailure;
+            AtomicReference<StreamTerminal> terminal;
             Context invocationContext;
             try {
-                parentContext = streamParent(reactorContext, failureKey);
+                parentContext = streamParent(reactorContext, terminalKey);
                 traceContext = reactorContext.getOrDefault(
                         LangfuseContext.reactorContextKey(), null);
                 if (traceContext == null) {
@@ -139,9 +138,8 @@ public class TracingSpringAiChatModel implements ChatModel {
                         ? new BoundedTextAccumulator(capturePolicy.getMaxLength())
                         : null;
                 awaitingText = new AtomicBoolean(true);
-                streamCompleted = new AtomicBoolean(false);
-                streamFailure = new AtomicReference<>();
-                invocationContext = parentContext.with(createdSpan).with(failureKey, streamFailure);
+                terminal = new AtomicReference<>();
+                invocationContext = parentContext.with(createdSpan).with(terminalKey, terminal);
             } catch (Throwable failure) {
                 InstrumentationFailureSupport.endQuietly(createdSpan);
                 InstrumentationFailureSupport.rethrowIfFatal(failure);
@@ -150,7 +148,7 @@ public class TracingSpringAiChatModel implements ChatModel {
             }
 
             Span span = createdSpan;
-            Context attemptParent = parentContext;
+            StreamTerminal completed = new StreamTerminal(span, parentContext, null);
             StreamUsage streamUsage = new StreamUsage();
 
             Flux<ChatResponse> delegateStream;
@@ -193,23 +191,23 @@ public class TracingSpringAiChatModel implements ChatModel {
                             log.debug("Failed to record streaming chunk attributes", failure);
                         }
                     })
-                    .doOnError(error -> streamFailure.set(new StreamFailure(span, attemptParent, error)))
-                    .doOnComplete(() -> streamCompleted.set(true))
+                    .doOnError(error -> terminal.set(new StreamTerminal(span, completed.parent, error)))
+                    .doOnComplete(() -> terminal.set(completed))
                     .doFinally(signalType -> {
-                        boolean cancelled = signalType == CANCEL && !streamCompleted.get();
                         try {
-                            StreamFailure failure = streamFailure.getAndSet(null);
+                            // take(1) and next() can repeat inside the cancelled attempt's onNext.
+                            // Retain the parent for that resubscription and release any failure.
+                            StreamTerminal signal = terminal.getAndSet(completed);
                             if (!span.isRecording()) return;
-                            if (failure != null) {
+                            if (signal != null && signal.cause != null) {
                                 InstrumentationFailureSupport.recordExceptionQuietly(
-                                        langfuseOtel, span, failure.cause);
-                            } else if (streamCompleted.get()
-                                    && !cancelled
+                                        langfuseOtel, span, signal.cause);
+                            } else if (signal != null
                                     && accumulated != null
                                     && !accumulated.overflowed()
                                     && accumulated.length() > 0) {
                                 langfuseOtel.recordOutput(span, accumulated.toString());
-                            } else if (cancelled) {
+                            } else if (signal == null && signalType == CANCEL) {
                                 span.setAttribute(LangfuseAttributes.OBSERVATION_STATUS_MESSAGE, "cancelled");
                             }
                         } catch (Throwable failure) {
@@ -222,31 +220,21 @@ public class TracingSpringAiChatModel implements ChatModel {
     }
 
     private static Context streamParent(ContextView reactorContext,
-                                        ContextKey<AtomicReference<StreamFailure>> failureKey) {
+                                        ContextKey<AtomicReference<StreamTerminal>> terminalKey) {
         if (reactorContext.hasKey(Context.class)) {
             return reactorContext.get(Context.class);
         }
-        // retry() can resubscribe inside onError while the failed generation is still current.
+        // Reuse the request parent only for the same Flux inside its terminating attempt.
         Context current = Context.current();
-        AtomicReference<StreamFailure> state = current.get(failureKey);
-        StreamFailure failure = state == null ? null : state.get();
-        if (failure != null && Span.fromContext(current) == failure.span) {
-            return failure.parent;
+        AtomicReference<StreamTerminal> state = current.get(terminalKey);
+        StreamTerminal signal = state == null ? null : state.get();
+        if (signal != null && Span.fromContext(current) == signal.span) {
+            return signal.parent;
         }
         return current;
     }
 
-    private static final class StreamFailure {
-        private final Span span;
-        private final Context parent;
-        private final Throwable cause;
-
-        private StreamFailure(Span span, Context parent, Throwable cause) {
-            this.span = span;
-            this.parent = parent;
-            this.cause = cause;
-        }
-    }
+    private record StreamTerminal(Span span, Context parent, Throwable cause) {}
 
     @Override
     public ChatOptions getDefaultOptions() {

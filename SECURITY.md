@@ -113,6 +113,30 @@ introduce additional dependencies.
   the repository and unexpired at release time. No approval ships with the project.
   See the [release runbook](RELEASING.md#review-the-five-dependency-scans).
 
+### Boot 3 host checks for 0.3.1
+
+Version 0.3.1 compiles shared APIs against Boot 4.2.1 and retains the Boot 3
+Actuator health interface. Boot 3 applications still supply their own platform.
+The compatibility tests load Boot 3 and Framework 6 separately. Test dependencies
+are outside the release SBOM. A clean library scan does not upgrade the versions
+in a deployed service. Scan the application's resolved runtime dependencies,
+including Spring auto-configuration, Actuator and the web stack. The optional
+[host check](consumer-tests/host-security/README.md) runs against an application POM
+and blocks on all High or Critical findings. See the
+[local comparison](docs/verification/SECURITY-0.3.1.ko.md) for the tested versions.
+
+On 2026-12-29 the full 0.3.1 inventory and all four isolated runtimes passed
+without an exception. The Boot 3.5.16 Web MVC and Actuator sample still had
+seven High or Critical findings both with and without the starter. CI compares
+the two inventories for new findings and verifies the candidate JAR hashes.
+Any remaining host findings still block the standalone application check.
+**Do not use the library parent as the application's Spring platform.** Importing
+`io.github.chomingi:langfuse-otel-java:0.3.1` as the only BOM and declaring all four
+Spring dependencies in the table below without versions still selects Boot 3.5.16
+and Framework 6.2.19. The application check reproduced all four findings.
+Use the appropriate starter and manage Spring with your application's patched
+Boot parent or BOM. Verify the effective runtime versions and scan again.
+
 ### Boot 3 dependency review for 0.3.0
 
 The 2026-12-28 local build of 0.3.0 used Trivy 0.72.0 with the 01:20 UTC

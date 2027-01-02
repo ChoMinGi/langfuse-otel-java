@@ -1,6 +1,6 @@
 # Release Runbook
 
-This runbook uses `0.3.0` as the **final version example**. Keep `0.3.0-rc.1` local.
+This runbook uses `0.3.1` as the **final version example**. Keep candidates local.
 Do not push a candidate tag or publish a candidate build. A signed final tag starts
 [release.yml](.github/workflows/release.yml), which validates one signed bundle with
 `autoPublish=false` and creates a draft GitHub release. Central publication and
@@ -31,18 +31,19 @@ All five coordinates use `io.github.chomingi` and must carry the same version.
 
 When the candidate is ready for final review, prepare one release commit on a branch.
 
-1. Set the root version and all four module parent versions to `0.3.0`. Fix
+1. Set the root version and all four module parent versions to `0.3.1`. Fix
    `project.build.outputTimestamp` to a stable UTC value for the release.
 2. Align `langfuse-otel.version` in the three framework examples (Spring AI, Spring AI
-   Ollama and LangChain4j), the six `consumer-tests` projects (including
-   `boot3-dependency-consumer` and `dual-spring`), `experiments/core-preflight`
+   Ollama and LangChain4j), the eight `consumer-tests` projects (including
+   `boot3-dependency-consumer`, `dual-spring`, `host-security/boot3` and
+   `host-security/boot4`), `experiments/core-preflight`
    and `experiments/core-operations`. Keep `first-trace` and `cross-thread-trace`
    on a publicly resolvable version until publication.
 3. Finalize both READMEs, `SECURITY.md` and the [migration guide](docs/MIGRATION-0.3.md).
    Remove candidate instructions. Check the Core and both starter dependency blocks
-   in `README.md` for `0.3.0`.
-4. Move the unreleased changes, including the unpublished 0.2.5 fixes, into
-   `## [0.3.0] - YYYY-MM-DD` in `CHANGELOG.md` using the agreed release date.
+   in `README.md` for `0.3.1`.
+4. Move the unreleased changes into
+   `## [0.3.1] - YYYY-MM-DD` in `CHANGELOG.md` using the agreed release date.
    Keep an empty `## [Unreleased]` section above it.
 
 Run from the repository root with Bash, JDK 17 and `JAVA_HOME` set to that JDK.
@@ -89,7 +90,14 @@ for dir in target/runtime-sbom/*; do
 done
 python3 -B .github/scripts/test-sbom-gate.py
 python3 -B .github/scripts/sbom_gate.py
+python3 -B consumer-tests/host-security/test_check.py
+python3 -B consumer-tests/host-security/compare.py
 ```
+
+The [host comparison](consumer-tests/host-security/README.md) uses the same
+database to check each sample with and without its starter. Review all four
+results under `target/host-security/`. New High or Critical findings fail CI.
+Existing host findings remain visible and require application updates.
 
 Read `target/sbom-gate.json` alongside the five raw Trivy reports, the component
 inventories and the Maven JSON dependency trees in `target/runtime-sbom/`.
@@ -185,7 +193,7 @@ test "$release_sha" = "$(git rev-parse origin/main)"
 release_short_sha="$(git rev-parse --short=12 HEAD)"
 
 export LANGFUSE_CANARY_COMMIT="$release_sha"
-LANGFUSE_CANARY_MARKER="v0.3.0-${release_short_sha}-$(date -u +%Y%m%dT%H%M%SZ)"
+LANGFUSE_CANARY_MARKER="v0.3.1-${release_short_sha}-$(date -u +%Y%m%dT%H%M%SZ)"
 export LANGFUSE_CANARY_MARKER
 canary_from="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
 
@@ -194,7 +202,7 @@ canary_from="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
   -Dgroups=release-canary \
   -DfailIfNoTests=true \
   -Dtest=LangfuseV4CanaryIntegrationTest \
-  -Dlangfuse.canary.release=0.3.0
+  -Dlangfuse.canary.release=0.3.1
 
 canary_to="$(date -u +%Y-%m-%dT%H:%M:%S.999Z)"
 canary_name="langfuse-otel-java-v4-canary-${LANGFUSE_CANARY_MARKER}"
@@ -239,7 +247,7 @@ verify_canary() {
     --arg generation "$canary_generation" \
     --arg marker "$LANGFUSE_CANARY_MARKER" \
     --arg sha "$LANGFUSE_CANARY_COMMIT" \
-    --arg release "0.3.0" '
+    --arg release "0.3.1" '
       def row($name): .data[] | select(.name == $name);
       (row($root)) as $root_row |
       ((.data | length) == 3) and
@@ -298,9 +306,9 @@ git fetch origin main
 test -z "$(git status --porcelain)"
 test "$(git rev-parse HEAD)" = "$release_sha"
 test "$(git rev-parse origin/main)" = "$release_sha"
-test "$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)" = 0.3.0
-git tag -s -m "Release 0.3.0" v0.3.0 "$release_sha"
-git push origin v0.3.0
+test "$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)" = 0.3.1
+git tag -s -m "Release 0.3.1" v0.3.1 "$release_sha"
+git push origin v0.3.1
 ```
 
 ## What the tag workflow enforces
@@ -311,7 +319,7 @@ Before Central credentials become available, `release.yml` checks all of the fol
   reachable from `main`, aligned versions and documentation, and no existing
   GitHub release or public Maven Central POM for any of the five coordinates.
 - Java 17 `clean verify`, coverage, Javadocs and japicmp compatibility for
-  Core and the Boot 3 starter against `0.2.4`. The two new modules have no prior baseline.
+  all four JARs against `0.3.0`.
 - SpotBugs for all four JARs, third-party licenses and the five SBOM scans above.
 - Core on Java 11, 17 and 21. Boot 3 on Java 17 and 21 with Spring AI 1.0.9
   and LangChain4j 1.0.0, then Spring AI 1.1.8 and LangChain4j 1.18.0.
@@ -327,7 +335,7 @@ final tag. A run on `main` also qualifies if its head SHA matches the signed tag
 This is a separate publication gate. Central validation can finish while it runs.
 
 ```bash
-gh workflow run core-operations.yml --ref v0.3.0
+gh workflow run core-operations.yml --ref v0.3.1
 ```
 
 Allow ten minutes of warmup and two hours of measurement. When the job completes,
@@ -335,7 +343,7 @@ confirm success and record the matching run ID.
 
 ```bash
 set -euo pipefail
-release_sha="$(git rev-parse 'v0.3.0^{commit}')"
+release_sha="$(git rev-parse 'v0.3.1^{commit}')"
 gh run list --workflow core-operations.yml --commit "$release_sha" --status success \
   --json databaseId,headSha | jq -e --arg sha "$release_sha" '.[] | select(.headSha == $sha)'
 ```
@@ -347,7 +355,7 @@ run on a different commit cannot qualify the final release.
 ## Inspect and publish the Central candidate
 
 1. Open [Central Publisher Portal deployments](https://central.sonatype.com/publishing/deployments).
-   Find `io.github.chomingi:langfuse-otel-java:0.3.0` in state `VALIDATED`.
+   Find `io.github.chomingi:langfuse-otel-java:0.3.1` in state `VALIDATED`.
    Record `central_deployment_id` and the successful `release_run_id`.
 2. Inspect all five POMs, four JARs and their sources and Javadocs, the SBOM,
    checksums and signatures. Drop an incorrect bundle. Optionally test it via
@@ -359,7 +367,7 @@ run on a different commit cannot qualify the final release.
 
 ```bash
 gh workflow run publish-central.yml --ref main \
-  -f version=0.3.0 -f deployment_id="$central_deployment_id" \
+  -f version=0.3.1 -f deployment_id="$central_deployment_id" \
   -f release_run_id="$release_run_id" -F confirm_publish=true
 ```
 
@@ -388,9 +396,9 @@ public_mvn() {
   ./mvnw -B -ntp -U -s "$PWD/consumer-tests/dual-spring/central.xml" \
     -Dmaven.repo.local="$release_m2" "$@"
 }
-for coordinate in langfuse-otel-java:0.3.0:pom langfuse-otel-core:0.3.0 \
-  langfuse-otel-spring-autoconfigure:0.3.0 langfuse-otel-spring-boot-starter:0.3.0 \
-  langfuse-otel-spring-boot4-starter:0.3.0; do
+for coordinate in langfuse-otel-java:0.3.1:pom langfuse-otel-core:0.3.1 \
+  langfuse-otel-spring-autoconfigure:0.3.1 langfuse-otel-spring-boot-starter:0.3.1 \
+  langfuse-otel-spring-boot4-starter:0.3.1; do
   public_mvn -N org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get \
     -Dtransitive=false -Dartifact="io.github.chomingi:$coordinate"
 done
@@ -411,13 +419,13 @@ After all five coordinates resolve publicly and consumer checks pass, review the
 draft title and changelog link. Publish the reviewed draft.
 
 ```bash
-gh release view v0.3.0 --json isDraft,url
-gh release edit v0.3.0 --draft=false --latest
+gh release view v0.3.1 --json isDraft,url
+gh release edit v0.3.1 --draft=false --latest
 ```
 
 Move `main` to the next development version and update the framework example,
 consumer-test and experiment properties. Keep `Unreleased` in the changelog. Advance
-`api.compatibility.baseline` to `0.3.0` and enable japicmp for both new modules.
+`api.compatibility.baseline` to `0.3.1` and keep japicmp enabled for all four modules.
 Point the README snippets, `first-trace` and `cross-thread-trace` to the new public
 version. Label any development build separately and require a local install.
 

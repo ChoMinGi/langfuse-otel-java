@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-02
+
+This maintenance release updates Spring compile dependencies and preserves the
+Boot 3 Actuator health contract. Applications keep control of their Spring versions.
+
+### Fixed
+
+- Keep the original request as the parent of each generation when a Boot 3 Spring AI
+  decorator resubscribes to the same `ChatModel.stream(prompt)` publisher during
+  completion or early cancellation. This covers `repeat`, `repeatWhen`,
+  `take(1).repeat` and `next().repeat`. For a new `ChatClient` request,
+  [pass the parent explicitly](docs/spring-boot.md#resubscribing-to-spring-ai-streams).
+
+### Security
+
+- Compile shared Spring APIs against Boot 4.2.1 and Framework 7.1.1. Keep the
+  Boot 3 Actuator health interface and health settings. This removes the four
+  [0.3.0 aggregate findings](SECURITY.md#boot-3-dependency-review-for-030).
+  Boot 3 applications still need their own [Spring updates](SECURITY.md#boot-3-host-checks-for-031).
+- Update managed embedded Tomcat and the Boot 3 web samples to 10.1.63.
+- Compare Web MVC and Actuator runtimes with and without each starter in CI.
+  Use the [application check](consumer-tests/host-security/README.md) to scan your own Maven module.
+
 ## [0.3.0] - 2026-12-28
 
 This version includes the fixes planned for 0.2.5. See the [0.3 migration guide](docs/MIGRATION-0.3.md).

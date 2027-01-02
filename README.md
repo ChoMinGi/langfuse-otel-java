@@ -20,8 +20,12 @@ Your APM keeps its original spans. Plain Java applications can use Core independ
 | A provider SDK or your own async code | [Java Core](#standalone-no-spring) for explicit tool and model observations |
 | A Collector already forwarding to Langfuse | [External mode](#existing-opentelemetry-sdk) to avoid double delivery |
 
-**Upgrading to 0.3.0?** Review the [migration guide](docs/MIGRATION-0.3.md),
+**Upgrading from 0.2.x?** Review the [migration guide](docs/MIGRATION-0.3.md),
 especially the Boot 3 host dependencies and WebFlux request ID changes.
+
+**Boot 3 security updates.** Version 0.3.1 keeps your application's Spring versions.
+Use your own patched Spring Boot parent or BOM and [check the application's resolved dependencies](consumer-tests/host-security/README.md).
+
 The observation API and automatic instrumentation leave input and output capture off by default.
 
 ## Quick start
@@ -29,7 +33,7 @@ The observation API and automatic instrumentation leave input and output capture
 ### Your first trace (Java 11+, no model API key)
 
 The [first-trace](examples/first-trace/) and [cross-thread-trace](examples/cross-thread-trace/)
-examples pin Core **0.2.4** from Maven Central. The application setup below targets **0.3.0**.
+examples pin Core **0.3.0** from Maven Central. The application setup below targets **0.3.1**.
 The first example sends a fixed question and answer and checks that Langfuse received the trace.
 
 Get your project keys from **Settings → API Keys** in Langfuse. Use the host for your project’s region.
@@ -82,7 +86,7 @@ Choose **one** Langfuse starter for your Boot version. Both require Java 17 or l
 <dependency>
     <groupId>io.github.chomingi</groupId>
     <artifactId>langfuse-otel-spring-boot-starter</artifactId>
-    <version>0.3.0</version>
+    <version>0.3.1</version>
 </dependency>
 ```
 
@@ -92,7 +96,7 @@ Choose **one** Langfuse starter for your Boot version. Both require Java 17 or l
 <dependency>
     <groupId>io.github.chomingi</groupId>
     <artifactId>langfuse-otel-spring-boot4-starter</artifactId>
-    <version>0.3.0</version>
+    <version>0.3.1</version>
 </dependency>
 ```
 
@@ -102,9 +106,9 @@ For Gradle, select the matching dependency in `build.gradle.kts`.
 repositories { mavenCentral() }
 
 dependencies {
-    implementation("io.github.chomingi:langfuse-otel-spring-boot-starter:0.3.0") // Boot 3
+    implementation("io.github.chomingi:langfuse-otel-spring-boot-starter:0.3.1") // Boot 3
     // For Boot 4 replace the line above with
-    // implementation("io.github.chomingi:langfuse-otel-spring-boot4-starter:0.3.0")
+    // implementation("io.github.chomingi:langfuse-otel-spring-boot4-starter:0.3.1")
 }
 ```
 
@@ -156,7 +160,7 @@ and [capture policies](docs/spring-boot.md#input-output-and-exceptions) before s
 <dependency>
     <groupId>io.github.chomingi</groupId>
     <artifactId>langfuse-otel-core</artifactId>
-    <version>0.3.0</version>
+    <version>0.3.1</version>
 </dependency>
 ```
 
@@ -165,7 +169,7 @@ For Gradle, add Core to `build.gradle.kts`.
 ```kotlin
 // build.gradle.kts
 dependencies {
-    implementation("io.github.chomingi:langfuse-otel-core:0.3.0")
+    implementation("io.github.chomingi:langfuse-otel-core:0.3.1")
 }
 ```
 
@@ -297,6 +301,9 @@ and [test coverage](docs/spring-boot.md#test-coverage).
   failures can leave gaps. It does not guarantee delivery or replay failed batches.
 - Boot 3 decorator tracing requires a call through a supported Spring proxy. Direct provider calls and
   non-proxyable model types need explicit instrumentation.
+- In Boot 3 decorator mode, 0.3.1 keeps the request parent when a terminal
+  signal triggers a resubscription to the same Spring AI `ChatModel` stream.
+  For a fresh `ChatClient` request, [pass the parent explicitly](docs/spring-boot.md#resubscribing-to-spring-ai-streams).
 - Provider-owned executors may need explicit context propagation. Configure application timeouts:
   observations remain open until completion, failure, or cancellation.
 - Instrumented Reactor subscriptions use a process-global scheduler hook while active.

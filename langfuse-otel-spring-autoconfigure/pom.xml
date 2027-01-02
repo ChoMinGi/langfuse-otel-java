@@ -4,13 +4,14 @@
     <parent>
         <groupId>io.github.chomingi</groupId>
         <artifactId>langfuse-otel-java</artifactId>
-        <version>0.3.0</version>
+        <version>0.3.1</version>
     </parent>
     <artifactId>langfuse-otel-spring-autoconfigure</artifactId>
     <name>langfuse-otel-spring-autoconfigure</name>
     <description>Shared OpenTelemetry side export configuration for Spring Boot 3 and 4</description>
 
     <properties>
+        <spring-boot.version>${spring-boot4.version}</spring-boot.version>
         <jacoco.minimum.line.coverage>0.900</jacoco.minimum.line.coverage>
         <jacoco.minimum.branch.coverage>0.850</jacoco.minimum.branch.coverage>
     </properties>
@@ -20,12 +21,6 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
                 <configuration><release>17</release></configuration>
-            </plugin>
-            <!-- First release of this artifact. The original Core and Boot 3 artifacts retain the 0.2.4 API check. -->
-            <plugin>
-                <groupId>com.github.siom79.japicmp</groupId>
-                <artifactId>japicmp-maven-plugin</artifactId>
-                <configuration><skip>true</skip></configuration>
             </plugin>
         </plugins>
     </build>

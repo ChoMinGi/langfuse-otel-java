@@ -136,6 +136,8 @@ jobs:
             examples/spring-ai-ollama-example \
             examples/langchain4j-example \
             consumer-tests/boot3-dependency-consumer \
+            consumer-tests/host-security/boot3 \
+            consumer-tests/host-security/boot4 \
             consumer-tests/dual-spring \
             consumer-tests/spring-boot-consumer \
             consumer-tests/langchain4j-spring-boot-consumer \
